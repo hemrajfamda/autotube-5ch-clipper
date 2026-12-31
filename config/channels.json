@@ -1,0 +1,237 @@
+{
+  "timezone": "Asia/Kolkata",
+  "publish_slots_ist": ["09:00", "15:00", "18:00"],
+  "weekly_compile_schedule": {
+    "day_of_week": "sun",
+    "compile_time_ist": "17:00",
+    "publish_time_ist": "19:00",
+    "publish_time_utc": "13:30"
+  },
+  "channels": {
+    "ch1": {
+      "id": "ch1",
+      "name": "MrBeast Clips",
+      "niche": "mrbeast_challenges",
+      "language": "en",
+      "style_preset": "dark_focus_hud",
+      "enabled": true,
+      "daily_generate_target": 10,
+      "daily_publish_target": 3,
+      "short_min_sec": 30,
+      "short_max_sec": 55,
+      "weekly_long_target_clips": 6,
+      "weekly_long_clip_sec": 30,
+      "privacy_status": "public",
+      "category_id": "24",
+      "refresh_token_env": "YT_REFRESH_TOKEN_CH1",
+      "sources": {
+        "channel_urls": [
+          "https://www.youtube.com/@MrBeast/videos",
+          "https://www.youtube.com/@MrBeastGaming/videos",
+          "https://www.youtube.com/@BeastReacts/videos"
+        ],
+        "search_queries": [
+          "MrBeast insane challenge moment",
+          "MrBeast 1000000 prize reaction",
+          "MrBeast survival challenge highlights"
+        ],
+        "min_source_duration_sec": 120,
+        "max_source_duration_sec": 2400
+      },
+      "hashtags": [
+        "#MrBeast",
+        "#MrBeastClips",
+        "#Challenge",
+        "#Viral",
+        "#Extreme"
+      ],
+      "hook_templates": [
+        "Nobody Expected This Moment: {topic}",
+        "The Exact Second Everything Changed: {topic}",
+        "Wait Until The Final Second: {topic}",
+        "How Did He Pull This Off? {topic}",
+        "The Most Intense Challenge Clip: {topic}"
+      ]
+    },
+    "ch2": {
+      "id": "ch2",
+      "name": "Indian Movies Clips",
+      "niche": "indian_cinema_scenes",
+      "language": "hi",
+      "style_preset": "depth_node_hud",
+      "enabled": true,
+      "daily_generate_target": 10,
+      "daily_publish_target": 3,
+      "short_min_sec": 30,
+      "short_max_sec": 55,
+      "weekly_long_target_clips": 6,
+      "weekly_long_clip_sec": 30,
+      "privacy_status": "public",
+      "category_id": "1",
+      "refresh_token_env": "YT_REFRESH_TOKEN_CH2",
+      "sources": {
+        "channel_urls": [
+          "https://www.youtube.com/@GoldminesTelefilms/videos",
+          "https://www.youtube.com/@ShemarooMovies/videos",
+          "https://www.youtube.com/@yrf/videos"
+        ],
+        "search_queries": [
+          "Bollywood blockbuster action dialogue scene HD",
+          "South Indian movie mass entry dialogue Hindi",
+          "Indian cinema emotional climax scene"
+        ],
+        "min_source_duration_sec": 120,
+        "max_source_duration_sec": 2700
+      },
+      "hashtags": [
+        "#IndianMovies",
+        "#BollywoodClips",
+        "#SouthMovie",
+        "#Cinema",
+        "#MassScene"
+      ],
+      "hook_templates": [
+        "Pure Goosebumps Scene: {topic}",
+        "Unmatched Screen Presence: {topic}",
+        "That Dialogue Hit Different: {topic}",
+        "Iconic Entry That Shook Everyone: {topic}",
+        "Best Cinema Moment: {topic}"
+      ]
+    },
+    "ch3": {
+      "id": "ch3",
+      "name": "Hollywood Movies Clips",
+      "niche": "hollywood_action_drama",
+      "language": "en",
+      "style_preset": "depth_node_hud",
+      "enabled": true,
+      "daily_generate_target": 10,
+      "daily_publish_target": 3,
+      "short_min_sec": 30,
+      "short_max_sec": 55,
+      "weekly_long_target_clips": 6,
+      "weekly_long_clip_sec": 30,
+      "privacy_status": "public",
+      "category_id": "1",
+      "refresh_token_env": "YT_REFRESH_TOKEN_CH3",
+      "sources": {
+        "channel_urls": [
+          "https://www.youtube.com/@WarnerBrosPictures/videos",
+          "https://www.youtube.com/@SonyPictures/videos",
+          "https://www.youtube.com/@UniversalPictures/videos"
+        ],
+        "search_queries": [
+          "Hollywood movie epic action scene clip",
+          "best sci-fi movie suspense scene",
+          "Hollywood thriller plot twist clip"
+        ],
+        "min_source_duration_sec": 90,
+        "max_source_duration_sec": 2400
+      },
+      "hashtags": [
+        "#Hollywood",
+        "#MovieClips",
+        "#ActionScene",
+        "#Cinema",
+        "#FilmTok"
+      ],
+      "hook_templates": [
+        "Cinema Perfection: {topic}",
+        "This Scene Aged Like Gold: {topic}",
+        "Peak Storytelling In 45 Seconds: {topic}",
+        "The Tension In This Scene: {topic}",
+        "Why Everyone Loves This Moment: {topic}"
+      ]
+    },
+    "ch4": {
+      "id": "ch4",
+      "name": "Indian Trending Songs Clips",
+      "niche": "indian_music_trending",
+      "language": "hi",
+      "style_preset": "dark_focus_hud",
+      "enabled": true,
+      "daily_generate_target": 10,
+      "daily_publish_target": 3,
+      "short_min_sec": 30,
+      "short_max_sec": 50,
+      "weekly_long_target_clips": 6,
+      "weekly_long_clip_sec": 30,
+      "privacy_status": "public",
+      "category_id": "10",
+      "refresh_token_env": "YT_REFRESH_TOKEN_CH4",
+      "sources": {
+        "channel_urls": [
+          "https://www.youtube.com/@tseries/videos",
+          "https://www.youtube.com/@SonyMusicIndia/videos",
+          "https://www.youtube.com/@ZeeMusicCompany/videos"
+        ],
+        "search_queries": [
+          "Indian trending song official video 2026",
+          "Bollywood hit song chorus hook",
+          "Punjabi trending music video"
+        ],
+        "min_source_duration_sec": 120,
+        "max_source_duration_sec": 900
+      },
+      "hashtags": [
+        "#IndianMusic",
+        "#TrendingSongs",
+        "#BollywoodSongs",
+        "#PunjabiHits",
+        "#MusicVibes"
+      ],
+      "hook_templates": [
+        "Instant Vibe Check: {topic}",
+        "Cannot Stop Replaying This Drop: {topic}",
+        "Top Trending Beat Right Now: {topic}",
+        "Feel Every Lyric Here: {topic}",
+        "Pure Musical Energy: {topic}"
+      ]
+    },
+    "ch5": {
+      "id": "ch5",
+      "name": "Global Trending Clips",
+      "niche": "global_viral_trends",
+      "language": "en",
+      "style_preset": "dark_focus_hud",
+      "enabled": true,
+      "daily_generate_target": 10,
+      "daily_publish_target": 3,
+      "short_min_sec": 30,
+      "short_max_sec": 55,
+      "weekly_long_target_clips": 6,
+      "weekly_long_clip_sec": 30,
+      "privacy_status": "public",
+      "category_id": "24",
+      "refresh_token_env": "YT_REFRESH_TOKEN_CH5",
+      "sources": {
+        "channel_urls": [
+          "https://www.youtube.com/@RedBull/videos",
+          "https://www.youtube.com/@DudePerfect/videos",
+          "https://www.youtube.com/@MarkRober/videos"
+        ],
+        "search_queries": [
+          "incredible real life stunt viral moment",
+          "mind blowing science engineering clip",
+          "unbelievable sports trick shot highlight"
+        ],
+        "min_source_duration_sec": 90,
+        "max_source_duration_sec": 2400
+      },
+      "hashtags": [
+        "#Trending",
+        "#GlobalClips",
+        "#ViralMoments",
+        "#MustWatch",
+        "#Incredible"
+      ],
+      "hook_templates": [
+        "How Is This Even Real? {topic}",
+        "Internet Cannot Stop Watching: {topic}",
+        "Watch Till The End: {topic}",
+        "Unbelievable Moment Caught On Cam: {topic}",
+        "Peak Human Precision: {topic}"
+      ]
+    }
+  }
+}

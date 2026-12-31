@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "updated_at_ist": null,
+  "telegram_pinned_message_id": null,
+  "last_telegram_update_id": 0,
+  "channels": {
+    "ch1": {
+      "paused": false,
+      "published_today_ist": "",
+      "published_today_count": 0,
+      "last_long_compiled_week": ""
+    },
+    "ch2": {
+      "paused": false,
+      "published_today_ist": "",
+      "published_today_count": 0,
+      "last_long_compiled_week": ""
+    },
+    "ch3": {
+      "paused": false,
+      "published_today_ist": "",
+      "published_today_count": 0,
+      "last_long_compiled_week": ""
+    },
+    "ch4": {
+      "paused": false,
+      "published_today_ist": "",
+      "published_today_count": 0,
+      "last_long_compiled_week": ""
+    },
+    "ch5": {
+      "paused": false,
+      "published_today_ist": "",
+      "published_today_count": 0,
+      "last_long_compiled_week": ""
+    }
+  },
+  "items": []
+}
