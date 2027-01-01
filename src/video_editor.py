@@ -102,8 +102,9 @@ def transcribe_audio_local(
     wav_path: Path,
     language: str = "en",
     model_size: Optional[str] = None,
+    task: str = "transcribe",
 ) -> list[dict[str, Any]]:
-    """Transcribe 16kHz mono WAV locally via faster-whisper using a float32 NumPy buffer."""
+    """Transcribe (or translate to English) 16kHz mono WAV locally via faster-whisper."""
     size = model_size or os.getenv("WHISPER_MODEL", "tiny")
     model = _get_whisper_model(size)
     lang_arg = None if language in ("auto", "", None) else language
@@ -117,6 +118,7 @@ def transcribe_audio_local(
     segments_gen, _ = model.transcribe(
         audio_f32,
         language=lang_arg,
+        task=task,
         beam_size=1,
         vad_filter=True,
         word_timestamps=True,
@@ -286,7 +288,17 @@ def select_highlight_segments(
         rms = compute_rms_per_second(wav_path)
         if not skip_transcribe:
             try:
-                whisper_segments = transcribe_audio_local(wav_path, language=channel.language)
+                whisper_task = (
+                    "translate"
+                    if (
+                        getattr(channel, "subtitle_language", "en") == "en"
+                        and channel.language not in ("en", "auto", "")
+                    )
+                    else "transcribe"
+                )
+                whisper_segments = transcribe_audio_local(
+                    wav_path, language=channel.language, task=whisper_task
+                )
             except Exception as exc:
                 logger.warning("Whisper transcription failed (%s); falling back to RMS-only.", exc)
     else:
@@ -460,7 +472,7 @@ def _create_vignette_mask(w: int, h: int, strength: float = 0.65) -> np.ndarray:
 def _apply_cinematic_grade(
     frame_bgr: np.ndarray,
     preset: str,
-    vignette: np.ndarray,
+    vignette: Optional[np.ndarray] = None,
 ) -> np.ndarray:
     """Apply cinematic color grade: deeper blacks, warm highlights, +saturation, vignette."""
     if preset == "moody_attitude_cut":
@@ -475,7 +487,8 @@ def _apply_cinematic_grade(
         graded[:, :, 0] += shadow_w[:, :, 0] * 14.0 - hi_w[:, :, 0] * 10.0  # B
         graded[:, :, 1] += shadow_w[:, :, 0] * 7.0 + hi_w[:, :, 0] * 4.0    # G
         graded[:, :, 2] += -shadow_w[:, :, 0] * 9.0 + hi_w[:, :, 0] * 13.0  # R
-        graded *= vignette
+        if vignette is not None:
+            graded *= vignette
         return np.clip(graded, 0, 255).astype(np.uint8)
 
     if preset == "clean_dialogue_cut":
@@ -486,7 +499,8 @@ def _apply_cinematic_grade(
         # Warm natural skin tones
         graded[:, :, 0] -= 4.0
         graded[:, :, 2] += 6.0
-        graded *= vignette
+        if vignette is not None:
+            graded *= vignette
         return np.clip(graded, 0, 255).astype(np.uint8)
 
     # neon_two_tier, warm_serif_glow, recap_bold_caps
@@ -501,7 +515,8 @@ def _apply_cinematic_grade(
     graded[:, :, 0] -= hi_w[:, :, 0] * 10.0
     graded[:, :, 1] += hi_w[:, :, 0] * 4.0
     graded[:, :, 2] += hi_w[:, :, 0] * 14.0
-    graded *= vignette
+    if vignette is not None:
+        graded *= vignette
     return np.clip(graded, 0, 255).astype(np.uint8)
 
 
@@ -665,6 +680,11 @@ class CaptionRenderer:
             f2 = self._pick(support, self.font_support, self.font_deva_support)
             draw_lines(hero[:38], 20, f1, (255, 216, 77, 255))
             draw_lines(support[:52], 120, f2, (250, 250, 250, 255))
+
+        elif style == "cinema_clean_letterbox":
+            phrase = " ".join(x for x in (hero, support) if x).strip()[:68]
+            f_cap = self._pick(phrase, self.font_sans_bold, self.font_deva_hero)
+            draw_lines(phrase, 36, f_cap, (255, 255, 255, 255), glow_rgb=(245, 245, 245), glow_radius=5, stroke_w=3)
 
         else:
             f1 = self._pick(hero, self.font_hero, self.font_deva_hero)
@@ -986,8 +1006,9 @@ class VideoEditor:
         temp_segment = output_path.with_name(f"{output_path.stem}_raw_seg.mp4")
         temp_video_only = output_path.with_name(f"{output_path.stem}_hud.mp4")
 
-        # 1. Cut segment + aggressively collapse dead-air pauses if enabled
-        if trim_pauses:
+        # 1. Cut segment smoothly (keep continuous playback for cinema_clean_letterbox; pause-trim talking-head presets)
+        should_trim_pauses = trim_pauses and (style_preset != "cinema_clean_letterbox")
+        if should_trim_pauses:
             active_captions = _extract_pause_trimmed_segment(
                 source_video_path, segment, temp_segment, fps_target=fps_out
             )
@@ -1190,6 +1211,19 @@ class VideoEditor:
                         )
                         _alpha_composite_bgra(canvas, patch, int(out_h * 0.70))
 
+                elif style_preset == "cinema_clean_letterbox":
+                    canvas, cap_anchor_y = self._render_cinema_clean_letterbox_frame(
+                        frame, src_w, src_h, out_w, out_h
+                    )
+                    _, active_cap = self._find_active_caption(active_captions, t_rel)
+                    if active_cap:
+                        patch = cap_renderer.render_caption_patch(
+                            active_cap.hero_text, active_cap.support_text, style_preset
+                        )
+                        _alpha_composite_bgra(canvas, patch, cap_anchor_y)
+                    wm = cap_renderer.render_watermark_patch(wm_handle, position="bottom_center")
+                    _alpha_composite_bgra(canvas, wm, out_h - 115)
+
                 else:
                     # dark_focus_hud
                     canvas = self._render_style_a_frame(
@@ -1385,6 +1419,35 @@ class VideoEditor:
         vig_strength = 0.58 if preset == "moody_attitude_cut" else (0.30 if preset == "clean_dialogue_cut" else 0.44)
         vignette = self._get_vignette(out_w, out_h, vig_strength)
         return _apply_cinematic_grade(canvas, preset, vignette)
+
+    def _render_cinema_clean_letterbox_frame(
+        self,
+        frame: np.ndarray,
+        src_w: int,
+        src_h: int,
+        out_w: int,
+        out_h: int,
+    ) -> tuple[np.ndarray, int]:
+        """Clean full-width centered movie framing inside 9:16 dark canvas with top & bottom space."""
+        canvas = np.full((out_h, out_w, 3), 10, dtype=np.uint8)
+        aspect = src_h / float(max(src_w, 1))
+        # Preserve wide cinema framing (~16:9 to ~4:3) so full actors/scene stay completely visible
+        disp_h = int(round(out_w * aspect))
+        disp_h = max(520, min(int(out_h * 0.46), disp_h))
+        if disp_h % 2 == 1:
+            disp_h += 1
+
+        resized = cv2.resize(frame, (out_w, disp_h), interpolation=cv2.INTER_LANCZOS4)
+        graded = _apply_cinematic_grade(resized, "clean_dialogue_cut", vignette=None)
+
+        top_y = max(240, (out_h - disp_h) // 2 - 40)
+        canvas[top_y : top_y + disp_h, :out_w] = graded
+        # Subtle crisp matte border lines top and bottom of movie frame
+        cv2.line(canvas, (0, top_y), (out_w, top_y), (38, 38, 44), 2)
+        cv2.line(canvas, (0, top_y + disp_h), (out_w, top_y + disp_h), (38, 38, 44), 2)
+
+        cap_anchor_y = min(out_h - 320, top_y + disp_h + 44)
+        return canvas, cap_anchor_y
 
     def _render_style_a_frame(
         self,

@@ -2,8 +2,8 @@ name: Daily Discover & Clip Shorts (5 Channels)
 
 on:
   schedule:
-    # 01:45 AM IST (20:15 UTC) daily — stages 10 Shorts/channel before 09:00 AM IST Slot 1
-    - cron: "15 20 * * *"
+    # 08:00 AM IST (02:30 UTC) daily — stages 10 Shorts/channel before 09:00 AM IST Slot 1
+    - cron: "30 2 * * *"
   workflow_dispatch:
     inputs:
       channel:
@@ -28,7 +28,7 @@ on:
         default: false
         type: boolean
       preset_group:
-        description: "Preset group or single preset (cinematic_5, hud_3, neon_two_tier, warm_serif_glow, recap_bold_caps, moody_attitude_cut, clean_dialogue_cut)"
+        description: "Preset group or single preset (cinema_clean_letterbox, cinematic_5, hud_3, neon_two_tier, warm_serif_glow, recap_bold_caps, moody_attitude_cut, clean_dialogue_cut)"
         required: false
         default: ""
       aspect_ratio:
@@ -183,7 +183,7 @@ jobs:
           cache: "pip"
 
       - name: Install minimal runtime deps for state merge
-        run: pip install python-dotenv requests
+        run: pip install python-dotenv requests google-api-python-client google-auth
 
       - name: Download state deltas
         uses: actions/download-artifact@v4
@@ -195,6 +195,8 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_GROUP_ID: ${{ secrets.TELEGRAM_GROUP_ID }}
+          GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
         run: |
           python -m src.main --mode merge_state --deltas "deltas/**/*.json"
 

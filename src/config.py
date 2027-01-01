@@ -37,6 +37,7 @@ class ChannelConfig:
     sources: dict[str, Any] = field(default_factory=dict)
     hashtags: list[str] = field(default_factory=list)
     hook_templates: list[str] = field(default_factory=list)
+    subtitle_language: str = "en"
 
     @classmethod
     def from_dict(cls, ch_id: str, data: dict[str, Any]) -> "ChannelConfig":
@@ -59,6 +60,7 @@ class ChannelConfig:
             sources=dict(data.get("sources", {})),
             hashtags=list(data.get("hashtags", [])),
             hook_templates=list(data.get("hook_templates", [])),
+            subtitle_language=data.get("subtitle_language", "en"),
         )
 
 

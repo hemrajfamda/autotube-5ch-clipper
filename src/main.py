@@ -216,7 +216,10 @@ def run_generate(
         if delta_out:
             StateManager.write_delta(delta_out, new_items=new_items, new_sources=new_sources)
         else:
+            from src.sheets_sync import sync_to_google_sheet
+
             tg.update_pinned_status()
+            sync_to_google_sheet(cfg, state)
     finally:
         editor.close()
 
@@ -338,7 +341,10 @@ def run_compile_long(
             long_compiled_channel_week=compiled_marker,
         )
     else:
+        from src.sheets_sync import sync_to_google_sheet
+
         tg.update_pinned_status()
+        sync_to_google_sheet(cfg, state)
 
 
 def run_publish(
@@ -349,6 +355,8 @@ def run_publish(
     video_type: str = "SHORT",
     force: bool = False,
 ) -> None:
+    from src.config import is_dry_run
+    from src.sheets_sync import sync_to_google_sheet
     from src.youtube_uploader import YouTubeUploader
 
     work_dir = get_work_dir()
@@ -358,6 +366,14 @@ def run_publish(
     for ch in _resolve_target_channels(cfg, channel_arg):
         if not ch.enabled or state.is_channel_paused(ch.id):
             logger.info("[%s] Channel disabled or paused; skipping publish.", ch.id)
+            continue
+
+        if not is_dry_run() and not uploader.has_credentials(ch):
+            logger.info(
+                "[%s] YouTube credentials (%s / YT_CLIENT_ID / YT_CLIENT_SECRET) not configured yet; keeping queue staged.",
+                ch.id,
+                ch.refresh_token_env,
+            )
             continue
 
         if vtype == "SHORT" and not force:
@@ -396,10 +412,16 @@ def run_publish(
             if vtype == "SHORT":
                 state.increment_daily_publish_count(ch.id)
 
+            src_id = (item.get("source_video_ids") or [""])[0]
+            src_line = (
+                f"\n<b>Source:</b> https://www.youtube.com/watch?v={html.escape(src_id)}"
+                if src_id
+                else ""
+            )
             tg.send_message(
                 f"🚀 <b>Published [{ch.id.upper()} | {vtype}]</b>\n"
                 f"<b>Title:</b> {html.escape(item['title'])}\n"
-                f"<b>Live URL:</b> {res['youtube_url']}\n"
+                f"<b>Live URL:</b> {res['youtube_url']}{src_line}\n"
                 f"<b>Time (IST):</b> <code>{now_ist_iso()}</code>"
             )
         except Exception as exc:
@@ -414,6 +436,7 @@ def run_publish(
             temp_video.unlink(missing_ok=True)
 
     tg.update_pinned_status()
+    sync_to_google_sheet(cfg, state)
 
 
 def run_bot(cfg: SystemConfig, state: StateManager, tg: TelegramManager) -> None:
@@ -433,7 +456,11 @@ def run_bot(cfg: SystemConfig, state: StateManager, tg: TelegramManager) -> None
     logger.info("Bot polling cycle complete. Handled %d command(s).", handled)
 
 
-def run_merge_state(state: StateManager, tg: TelegramManager, pattern: str) -> None:
+def run_merge_state(
+    cfg: SystemConfig, state: StateManager, tg: TelegramManager, pattern: str
+) -> None:
+    from src.sheets_sync import sync_to_google_sheet
+
     paths = [Path(p) for p in sorted(glob.glob(pattern, recursive=True))]
     added_items, added_sources = state.merge_deltas(paths)
     pruned = state.prune_old_items(keep_days=30)
@@ -445,6 +472,7 @@ def run_merge_state(state: StateManager, tg: TelegramManager, pattern: str) -> N
         pruned,
     )
     tg.update_pinned_status()
+    sync_to_google_sheet(cfg, state)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -473,7 +501,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--preset-group",
         default="",
-        help="Preset group or single preset: cinematic_5, hud_3, neon_two_tier, warm_serif_glow, recap_bold_caps, moody_attitude_cut, clean_dialogue_cut",
+        help="Preset group or single preset: cinema_clean_letterbox, cinematic_5, hud_3, neon_two_tier, warm_serif_glow, recap_bold_caps, moody_attitude_cut, clean_dialogue_cut",
     )
     parser.add_argument(
         "--aspect-ratio",
@@ -537,7 +565,7 @@ def main(argv: list[str] | None = None) -> int:
     elif args.mode == "bot":
         run_bot(cfg, state, tg)
     elif args.mode == "merge_state":
-        run_merge_state(state, tg, args.deltas)
+        run_merge_state(cfg, state, tg, args.deltas)
 
     return 0
 

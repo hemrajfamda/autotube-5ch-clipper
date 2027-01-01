@@ -24,7 +24,7 @@ def test_channels_config_loads_all_five_channels() -> None:
     assert cfg.get_channel("ch1").name == "MrBeast Clips"
     assert cfg.get_channel("2").name == "Indian Movies Clips"
     assert cfg.get_channel("hollywood").id == "ch3"
-    assert cfg.get_channel("ch4").style_preset == "dark_focus_hud"
+    assert cfg.get_channel("ch4").style_preset == "cinema_clean_letterbox"
     assert cfg.get_channel("ch5").daily_publish_target == 3
 
 
@@ -398,5 +398,78 @@ def test_cinematic_5_presets_and_aspect_ratios(tmp_path: Path) -> None:
             assert out_path.exists() and out_path.stat().st_size > 10_000
             expected = (1080, 1350) if ratio == "4:5" else (1080, 1920)
             assert _probe_dims(out_path) == expected
+
+        out_clean = tmp_path / "cinema_clean_letterbox.mp4"
+        editor.render_short_clip(
+            source_video_path=src_mp4,
+            segment=seg,
+            output_path=out_clean,
+            style_preset="cinema_clean_letterbox",
+            channel_label="IndianMoviesClips",
+            aspect_ratio="9:16",
+            fps_target=30,
+            trim_pauses=True,
+        )
+        assert out_clean.exists() and out_clean.stat().st_size > 10_000
+        assert _probe_dims(out_clean) == (1080, 1920)
     finally:
         editor.close()
+
+
+def test_sheets_scheduler_and_extended_bot_commands(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import datetime
+    from src.sheets_sync import assign_ist_slots, extract_sheet_id
+    from src.telegram_manager import TelegramManager
+    from src.utils import IST
+    from src.youtube_uploader import YouTubeUploader
+
+    assert (
+        extract_sheet_id("https://docs.google.com/spreadsheets/d/1AbCdEfGhIjK_12345/edit#gid=0")
+        == "1AbCdEfGhIjK_12345"
+    )
+    assert extract_sheet_id("1XyZ987") == "1XyZ987"
+
+    monkeypatch.setenv("DRY_RUN", "true")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "dummy:token")
+    monkeypatch.setenv("TELEGRAM_GROUP_ID", "-1001234567890")
+    monkeypatch.delenv("YT_CLIENT_ID", raising=False)
+    monkeypatch.delenv("YT_REFRESH_TOKEN_CH2", raising=False)
+
+    cfg = SystemConfig()
+    assert cfg.get_channel("ch2").enabled is True
+    assert cfg.get_channel("ch1").enabled is False
+
+    uploader = YouTubeUploader()
+    assert uploader.has_credentials(cfg.get_channel("ch2")) is False
+
+    sm = StateManager(tmp_path / "q.json", tmp_path / "h.json")
+    for idx in range(4):
+        sm.enqueue_item(
+            channel_id="ch2",
+            video_type="SHORT",
+            telegram_file_id=f"f{idx}",
+            telegram_message_id=100 + idx,
+            source_video_ids=[f"vid_{idx}"],
+            title=f"Movie Clip {idx} #Shorts",
+            description="Desc",
+            tags=["Shorts"],
+            duration_sec=32.0,
+            style_preset="cinema_clean_letterbox",
+        )
+
+    fixed_now = datetime(2027, 1, 1, 8, 30, 0, tzinfo=IST)
+    slots = assign_ist_slots(cfg, sm, now_dt=fixed_now)
+    assert len(slots) == 4
+    vals = list(slots.values())
+    assert "09:00 IST" in vals[0] and "15:00 IST" in vals[1] and "18:00 IST" in vals[2]
+    assert "2027-01-02 09:00 IST" == vals[3]
+
+    tg = TelegramManager(sm, cfg)
+    assert "Pending Scheduled Queue" in tg._execute_command("/pending", "ch2", None)
+    assert "Automated Daily IST Schedule" in tg._execute_command("/schedule", "", None)
+    assert "Credentials" in tg._execute_command("/verify", "", None)
+    assert "No published" in tg._execute_command("/uploaded", "", None)
+    assert "Google Sheet" in tg._execute_command("/sheet", "", None)
+

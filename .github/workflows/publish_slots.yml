@@ -79,6 +79,8 @@ jobs:
           YT_REFRESH_TOKEN_CH3: ${{ secrets.YT_REFRESH_TOKEN_CH3 }}
           YT_REFRESH_TOKEN_CH4: ${{ secrets.YT_REFRESH_TOKEN_CH4 }}
           YT_REFRESH_TOKEN_CH5: ${{ secrets.YT_REFRESH_TOKEN_CH5 }}
+          GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
         run: |
           VTYPE="${{ inputs.video_type }}"
           if [ -z "$VTYPE" ]; then

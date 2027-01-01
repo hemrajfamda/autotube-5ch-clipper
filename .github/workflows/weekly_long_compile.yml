@@ -108,7 +108,7 @@ jobs:
           cache: "pip"
 
       - name: Install minimal runtime deps
-        run: pip install python-dotenv requests
+        run: pip install python-dotenv requests google-api-python-client google-auth
 
       - name: Download state deltas
         uses: actions/download-artifact@v4
@@ -120,6 +120,8 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_GROUP_ID: ${{ secrets.TELEGRAM_GROUP_ID }}
+          GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
         run: |
           python -m src.main --mode merge_state --deltas "deltas/**/*.json"
 

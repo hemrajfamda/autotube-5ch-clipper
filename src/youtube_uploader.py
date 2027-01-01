@@ -29,6 +29,10 @@ class YouTubeUploader:
         self.client_id = os.getenv("YT_CLIENT_ID", "").strip()
         self.client_secret = os.getenv("YT_CLIENT_SECRET", "").strip()
 
+    def has_credentials(self, channel: ChannelConfig) -> bool:
+        refresh_token = os.getenv(channel.refresh_token_env, "").strip()
+        return bool(self.client_id and self.client_secret and refresh_token)
+
     def _build_service(self, channel: ChannelConfig) -> Any:
         refresh_token = os.getenv(channel.refresh_token_env, "").strip()
         if not self.client_id or not self.client_secret:

@@ -97,7 +97,7 @@ class TelegramManager:
         summary = self.state.get_summary(list(self.config.channels.keys()))
         for ch_id, ch in self.config.channels.items():
             st = summary[ch_id]
-            icon = "⏸️" if st["paused"] else "🟢"
+            icon = "⛔" if not ch.enabled else ("⏸️" if st["paused"] else "🟢")
             lines.append(
                 f"{icon} <b>{html.escape(ch.id.upper())} — {html.escape(ch.name)}</b>\n"
                 f"   • Staged Shorts: <code>{st['staged_shorts']}</code> | "
@@ -154,10 +154,15 @@ class TelegramManager:
         if is_dry_run():
             return f"dry_run_file_{video_path.stem}", 999999
 
+        src_links = "\n".join(
+            f"🔗 <a href=\"https://www.youtube.com/watch?v={html.escape(sid)}\">Source Video ({html.escape(sid)})</a>"
+            for sid in source_ids[:3]
+        )
         caption = (
             f"🎬 <b>[{channel_id.upper()} | {video_type.upper()}]</b>\n"
             f"<b>Title:</b> {html.escape(title)}\n"
-            f"<b>Sources:</b> <code>{html.escape(','.join(source_ids))}</code>"
+            f"{src_links}\n"
+            f"<b>Source ID:</b> <code>{html.escape(','.join(source_ids))}</code>"
         )[:1020]
 
         file_size = video_path.stat().st_size
@@ -340,14 +345,27 @@ class TelegramManager:
         arg: str,
         local_action_callback: Optional[Callable[[str, str], str]],
     ) -> str:
+        from src.sheets_sync import (
+            assign_ist_slots,
+            extract_sheet_id,
+            get_sheet_url,
+            is_sheets_configured,
+            sync_to_google_sheet,
+        )
+
         if cmd in ("/help", "/start"):
             return (
                 "<b>🤖 AutoTube 5-Channel Bot Commands</b>\n\n"
-                "• <code>/status</code> — System health & channel counters\n"
-                "• <code>/queue</code> — Upcoming staged Shorts & Longs\n"
+                "• <code>/status</code> — 5-channel health, enabled/paused &amp; counters\n"
+                "• <code>/pending [ch1..ch5|all]</code> — Pending queue + IST slots &amp; source links\n"
+                "• <code>/uploaded [ch1..ch5|all]</code> — Recent YouTube uploads &amp; URLs\n"
+                "• <code>/schedule</code> — Daily IST schedule (08:00 Gen → 09:00 / 15:00 / 18:00 Pub)\n"
+                "• <code>/verify</code> — Check Telegram, YouTube, Sheets &amp; Cookies setup\n"
+                "• <code>/sheet</code> — Sync Queue/Summary/History to Google Sheet now\n"
+                "• <code>/queue</code> — Upcoming staged Shorts &amp; Longs\n"
                 "• <code>/pause &lt;ch1..ch5|all&gt;</code> — Pause channel\n"
                 "• <code>/resume &lt;ch1..ch5|all&gt;</code> — Resume channel\n"
-                "• <code>/generate &lt;ch1..ch5|all&gt;</code> — Trigger clip discovery & editing\n"
+                "• <code>/generate &lt;ch1..ch5|all&gt;</code> — Trigger clip discovery &amp; editing\n"
                 "• <code>/compile_long &lt;ch1..ch5|all&gt;</code> — Trigger weekly 16:9 compilation\n"
                 "• <code>/upload_now &lt;ch1..ch5|all&gt;</code> — Publish next staged clip now\n"
                 "• <code>/logs</code> — Show recent pipeline logs"
@@ -355,32 +373,151 @@ class TelegramManager:
 
         if cmd == "/status":
             summary = self.state.get_summary(list(self.config.channels.keys()))
-            lines = ["<b>📡 System Status</b>"]
+            slot_map = assign_ist_slots(self.config, self.state)
+            queue_items = self.state.load_queue().get("items", [])
+            lines = ["<b>📡 System Status (5 Channels)</b>"]
             for ch_id, ch in self.config.channels.items():
                 st = summary[ch_id]
-                state_badge = "⏸ PAUSED" if st["paused"] else "✅ ACTIVE"
+                if not ch.enabled:
+                    state_badge = "⛔ DISABLED (config)"
+                elif st["paused"]:
+                    state_badge = "⏸ PAUSED"
+                else:
+                    state_badge = "✅ ACTIVE"
+                next_slot = next(
+                    (
+                        slot_map.get(i["id"], "")
+                        for i in sorted(queue_items, key=lambda x: x.get("created_at_ist", ""))
+                        if i.get("channel_id") == ch_id and i.get("status") == "staged"
+                    ),
+                    "None",
+                )
                 lines.append(
                     f"\n<b>{ch.id.upper()} ({html.escape(ch.name)})</b> — {state_badge}\n"
                     f"Style: <code>{ch.style_preset}</code> | "
-                    f"Shorts Q: <code>{st['staged_shorts']}</code> | "
-                    f"Long Q: <code>{st['staged_longs']}</code> | "
-                    f"Today: <code>{st['published_today']}/{ch.daily_publish_target}</code>"
+                    f"Pending Shorts: <code>{st['staged_shorts']}</code> | "
+                    f"Long: <code>{st['staged_longs']}</code> | "
+                    f"Today: <code>{st['published_today']}/{ch.daily_publish_target}</code> | "
+                    f"Next: <code>{html.escape(next_slot or 'None')}</code>"
                 )
             return "\n".join(lines)
 
-        if cmd == "/queue":
-            staged = self.state.get_staged_items()
+        if cmd in ("/queue", "/pending"):
+            ch_filter: Optional[str] = None
+            if arg and arg.lower() != "all":
+                try:
+                    ch_filter = self.config.get_channel(arg).id
+                except KeyError as exc:
+                    return f"❌ {html.escape(str(exc))}"
+            staged = self.state.get_staged_items(channel_id=ch_filter)
             if not staged:
-                return "📭 Queue is currently empty. Run <code>/generate all</code> to create clips."
-            lines = [f"<b>📦 Staged Queue ({len(staged)} items)</b>"]
-            for item in staged[:15]:
+                return "📭 Pending queue is empty. Run <code>/generate ch2</code> to create clips."
+            slot_map = assign_ist_slots(self.config, self.state)
+            staged.sort(key=lambda x: x.get("created_at_ist", ""))
+            lines = [f"<b>📦 Pending Scheduled Queue ({len(staged)} items)</b>"]
+            for item in staged[:12]:
+                slot_txt = slot_map.get(item.get("id", ""), "Queued")
+                src_id = (item.get("source_video_ids") or [""])[0]
+                src_part = (
+                    f" | <a href=\"https://www.youtube.com/watch?v={html.escape(src_id)}\">Source</a>"
+                    if src_id
+                    else ""
+                )
                 lines.append(
                     f"• <code>[{item['channel_id'].upper()}][{item['video_type']}]</code> "
-                    f"{html.escape(item['title'][:55])}"
+                    f"<code>{html.escape(slot_txt)}</code>{src_part}\n"
+                    f"  {html.escape(item['title'][:65])}"
                 )
-            if len(staged) > 15:
-                lines.append(f"...and {len(staged) - 15} more items.")
+            if len(staged) > 12:
+                lines.append(f"...and {len(staged) - 12} more pending items.")
             return "\n".join(lines)
+
+        if cmd == "/uploaded":
+            ch_filter = None
+            if arg and arg.lower() != "all":
+                try:
+                    ch_filter = self.config.get_channel(arg).id
+                except KeyError as exc:
+                    return f"❌ {html.escape(str(exc))}"
+            items = self.state.load_queue().get("items", [])
+            pub = [
+                i
+                for i in items
+                if i.get("status") == "published"
+                and (not ch_filter or i.get("channel_id") == ch_filter)
+            ]
+            pub.sort(key=lambda x: x.get("published_at_ist") or "", reverse=True)
+            if not pub:
+                return "ℹ️ No published YouTube videos recorded yet."
+            lines = [f"<b>🚀 Recent YouTube Uploads ({len(pub)} total)</b>"]
+            for it in pub[:10]:
+                url = html.escape(it.get("youtube_url") or "")
+                lines.append(
+                    f"• <code>[{it['channel_id'].upper()}][{it['video_type']}]</code> "
+                    f"{html.escape(it.get('title', '')[:48])}\n"
+                    f"  🔗 {url} (<code>{html.escape((it.get('published_at_ist') or '')[:16])}</code>)"
+                )
+            return "\n".join(lines)
+
+        if cmd == "/schedule":
+            slots = ", ".join(self.config.publish_slots_ist or ["09:00", "15:00", "18:00"])
+            lines = [
+                "<b>🗓️ Automated Daily IST Schedule</b>",
+                "• <b>08:00 AM IST</b> (<code>30 2 * * * UTC</code>) — Generate <b>10 clips/channel</b> &amp; stage in Telegram",
+                f"• <b>Publish Slots (IST):</b> <code>{html.escape(slots)}</code> (<b>3 Shorts/day</b> per active channel)",
+                "• <b>Sunday 05:00 PM IST</b> — Compile weekly 16:9 Long-Form (~3m)",
+                "• <b>Sunday 07:00 PM IST</b> — Publish weekly Long-Form to YouTube",
+                "",
+                "<b>Channel Readiness:</b>",
+            ]
+            summary = self.state.get_summary(list(self.config.channels.keys()))
+            for ch_id, ch in self.config.channels.items():
+                st = summary[ch_id]
+                status_str = "🟢 Active" if (ch.enabled and not st["paused"]) else ("⏸ Paused" if ch.enabled else "⛔ Disabled")
+                lines.append(
+                    f"• <code>{ch.id.upper()}</code> ({html.escape(ch.name)}): {status_str} | "
+                    f"Pending <code>{st['staged_shorts']}</code>"
+                )
+            return "\n".join(lines)
+
+        if cmd == "/verify":
+            tg_ok = self.is_configured()
+            yt_client_ok = bool(os.getenv("YT_CLIENT_ID", "").strip() and os.getenv("YT_CLIENT_SECRET", "").strip())
+            cookies_ok = bool(os.getenv("SOURCE_COOKIES_TXT", "").strip())
+            sheet_id = extract_sheet_id()
+            sa_ok = bool(os.getenv("GOOGLE_SERVICE_ACCOUNT_JSON", "").strip())
+            lines = [
+                "<b>🔍 System Credentials &amp; Readiness Verification</b>",
+                f"• Telegram Bot + Group: {'✅ Set' if tg_ok else '❌ Missing'}",
+                f"• Source Cookies (yt-dlp): {'✅ Set' if cookies_ok else '⚠️ Optional / Empty'}",
+                f"• YouTube OAuth Client (<code>YT_CLIENT_ID</code>/<code>SECRET</code>): {'✅ Set' if yt_client_ok else '❌ Missing'}",
+                f"• Google Sheet ID (<code>GOOGLE_SHEET_ID</code>): {'✅ Set' if sheet_id else '❌ Missing'}",
+                f"• Google Sheet SA JSON (<code>GOOGLE_SERVICE_ACCOUNT_JSON</code>): {'✅ Set' if sa_ok else '❌ Missing'}",
+                "",
+                "<b>Per-Channel YouTube Refresh Tokens:</b>",
+            ]
+            for ch_id, ch in self.config.channels.items():
+                tok_ok = bool(os.getenv(ch.refresh_token_env, "").strip())
+                en_txt = "Enabled" if ch.enabled else "Disabled"
+                lines.append(
+                    f"• <code>{ch.id.upper()}</code> ({html.escape(ch.name)}, {en_txt}): "
+                    f"<code>{ch.refresh_token_env}</code> → {'✅ Set' if tok_ok else '❌ Missing'}"
+                )
+            if is_sheets_configured():
+                lines.append(f"\n📊 <a href=\"{html.escape(get_sheet_url())}\">Open Connected Google Sheet</a>")
+            return "\n".join(lines)
+
+        if cmd == "/sheet":
+            ok, msg = sync_to_google_sheet(self.config, self.state)
+            sheet_url = get_sheet_url()
+            if ok:
+                link_line = f"\n🔗 <a href=\"{html.escape(sheet_url)}\">Open Google Sheet</a>" if sheet_url else ""
+                return f"✅ <b>Google Sheet Synced</b>\n{html.escape(msg)}{link_line}"
+            return (
+                f"⚠️ <b>Google Sheet Sync Not Active</b>\n"
+                f"<code>{html.escape(msg)}</code>\n"
+                f"Add GitHub Secrets: <code>GOOGLE_SHEET_ID</code> and <code>GOOGLE_SERVICE_ACCOUNT_JSON</code>."
+            )
 
         if cmd in ("/pause", "/resume"):
             if not arg:
@@ -392,6 +529,7 @@ class TelegramManager:
             paused = cmd == "/pause"
             for ch_id in ch_ids:
                 self.state.set_channel_paused(ch_id, paused)
+            sync_to_google_sheet(self.config, self.state)
             verb = "Paused ⏸" if paused else "Resumed ▶️"
             return f"✅ {verb}: <code>{', '.join(ch_ids)}</code>"
 

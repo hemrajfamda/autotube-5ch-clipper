@@ -14,7 +14,7 @@
       "niche": "mrbeast_challenges",
       "language": "en",
       "style_preset": "dark_focus_hud",
-      "enabled": true,
+      "enabled": false,
       "daily_generate_target": 10,
       "daily_publish_target": 3,
       "short_min_sec": 30,
@@ -58,7 +58,8 @@
       "name": "Indian Movies Clips",
       "niche": "indian_cinema_scenes",
       "language": "hi",
-      "style_preset": "depth_node_hud",
+      "subtitle_language": "en",
+      "style_preset": "cinema_clean_letterbox",
       "enabled": true,
       "daily_generate_target": 10,
       "daily_publish_target": 3,
@@ -110,8 +111,8 @@
       "name": "Hollywood Movies Clips",
       "niche": "hollywood_action_drama",
       "language": "en",
-      "style_preset": "depth_node_hud",
-      "enabled": true,
+      "style_preset": "cinema_clean_letterbox",
+      "enabled": false,
       "daily_generate_target": 10,
       "daily_publish_target": 3,
       "short_min_sec": 30,
@@ -152,11 +153,12 @@
     },
     "ch4": {
       "id": "ch4",
-      "name": "Indian Trending Songs Clips",
-      "niche": "indian_music_trending",
+      "name": "Bhakti & Spiritual Clips",
+      "niche": "bhakti_spiritual",
       "language": "hi",
-      "style_preset": "dark_focus_hud",
-      "enabled": true,
+      "subtitle_language": "en",
+      "style_preset": "cinema_clean_letterbox",
+      "enabled": false,
       "daily_generate_target": 10,
       "daily_publish_target": 3,
       "short_min_sec": 30,
@@ -164,35 +166,33 @@
       "weekly_long_target_clips": 6,
       "weekly_long_clip_sec": 30,
       "privacy_status": "public",
-      "category_id": "10",
+      "category_id": "22",
       "refresh_token_env": "YT_REFRESH_TOKEN_CH4",
       "sources": {
         "channel_urls": [
-          "https://www.youtube.com/@tseries/videos",
-          "https://www.youtube.com/@SonyMusicIndia/videos",
-          "https://www.youtube.com/@ZeeMusicCompany/videos"
+          "https://www.youtube.com/@tseriesbhakti/videos"
         ],
         "search_queries": [
-          "Indian trending song official video 2026",
-          "Bollywood hit song chorus hook",
-          "Punjabi trending music video"
+          "Premanand Ji Maharaj pravachan motivational short clip",
+          "Krishna bhakti katha spiritual message Hindi",
+          "Sanatan Dharma devotional status scene"
         ],
         "min_source_duration_sec": 120,
-        "max_source_duration_sec": 900
+        "max_source_duration_sec": 1800
       },
       "hashtags": [
-        "#IndianMusic",
-        "#TrendingSongs",
-        "#BollywoodSongs",
-        "#PunjabiHits",
-        "#MusicVibes"
+        "#Bhakti",
+        "#Spiritual",
+        "#Krishna",
+        "#Sanatan",
+        "#Devotional"
       ],
       "hook_templates": [
-        "Instant Vibe Check: {topic}",
-        "Cannot Stop Replaying This Drop: {topic}",
-        "Top Trending Beat Right Now: {topic}",
-        "Feel Every Lyric Here: {topic}",
-        "Pure Musical Energy: {topic}"
+        "Peace For Your Soul: {topic}",
+        "Life-Changing Spiritual Wisdom: {topic}",
+        "Listen Carefully To This Message: {topic}",
+        "Divine Words For Today: {topic}",
+        "Pure Positive Energy: {topic}"
       ]
     },
     "ch5": {
@@ -201,7 +201,7 @@
       "niche": "global_viral_trends",
       "language": "en",
       "style_preset": "dark_focus_hud",
-      "enabled": true,
+      "enabled": false,
       "daily_generate_target": 10,
       "daily_publish_target": 3,
       "short_min_sec": 30,
