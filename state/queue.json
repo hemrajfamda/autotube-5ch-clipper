@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "updated_at_ist": null,
-  "telegram_pinned_message_id": null,
+  "updated_at_ist": "2027-01-01T14:58:49+05:30",
+  "telegram_pinned_message_id": 5,
   "last_telegram_update_id": 0,
   "channels": {
     "ch1": {
