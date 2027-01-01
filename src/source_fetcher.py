@@ -192,7 +192,7 @@ class SourceFetcher:
         flat_opts.update(
             {
                 "extract_flat": "in_playlist",
-                "playlistend": 12,
+                "playlistend": 25,
                 "skip_download": True,
             }
         )

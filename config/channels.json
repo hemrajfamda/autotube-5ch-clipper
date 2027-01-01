@@ -55,8 +55,8 @@
     },
     "ch2": {
       "id": "ch2",
-      "name": "Viral Highlights & Stories",
-      "niche": "wishness_viral_highlights",
+      "name": "MrBeast Viral Clips",
+      "niche": "mrbeast_viral_shorts",
       "language": "en",
       "subtitle_language": "en",
       "style_preset": "wishness_viral",
@@ -71,38 +71,33 @@
       "category_id": "24",
       "refresh_token_env": "YT_REFRESH_TOKEN_CH2",
       "sources": {
-        "prefer_search": true,
+        "prefer_search": false,
         "channel_urls": [
           "https://www.youtube.com/@MrBeast/videos",
-          "https://www.youtube.com/@MarkRober/videos",
-          "https://www.youtube.com/@BeastReacts/videos"
+          "https://www.youtube.com/@MrBeast2/videos",
+          "https://www.youtube.com/@BeastReacts/videos",
+          "https://www.youtube.com/@MrBeastGaming/videos"
         ],
-        "search_queries": [
-          "wholesome real life story faith in humanity moment",
-          "MrBeast craziest challenge reaction moment",
-          "emotional rescue reunion viral video highlight",
-          "shocking real life plot twist caught on camera"
-        ],
+        "search_queries": [],
         "bgm_queries": [
-          "emotional sad piano cinematic instrumental no copyright",
+          "tense dramatic cinematic beat instrumental no copyright",
           "uplifting inspiring soft piano background music no copyright",
-          "tense dramatic cinematic beat instrumental no copyright"
+          "emotional sad piano cinematic instrumental no copyright"
         ],
-        "min_source_duration_sec": 60,
-        "max_source_duration_sec": 1500
+        "min_source_duration_sec": 120,
+        "max_source_duration_sec": 3600
       },
       "hashtags": [
         "#shorts",
-        "#wholesome",
-        "#viral",
-        "#emotional"
+        "#mrbeast",
+        "#viral"
       ],
       "hook_templates": [
-        "Nobody expected this ending ❤️",
-        "He risked it all 🤯",
-        "Wait until the final second 🤯",
-        "Pure heart of gold ❤️‍🩹",
-        "This changed everything forever ❤️"
+        "He risked EVERYTHING 🤯",
+        "Wait until the twist 🤯",
+        "Nobody expected this 🤯",
+        "Last to leave wins it all 🤯",
+        "How did he pull this off 🤯"
       ]
     },
     "ch3": {

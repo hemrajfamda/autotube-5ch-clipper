@@ -60,30 +60,31 @@ def extract_keywords(text: str, max_keywords: int = 8) -> list[str]:
 
 
 def _pick_transcript_hook(transcript_text: str, max_words: int = 7) -> str:
-    """Find a punchy short phrase from the transcript for title/description variety."""
+    """Find a punchy short phrase from the transcript, skipping CTA/filler lines."""
     if not transcript_text:
         return ""
-    sentences = [s.strip() for s in re.split(r"[.!?]+", transcript_text) if len(s.strip()) > 12]
+    skip_words = ("subscribe", "bell", "comment", "like the video", "consideration", "warning", "merch")
+    sentences = [
+        s.strip()
+        for s in re.split(r"[.!?]+", transcript_text)
+        if len(s.strip()) > 14 and not any(k in s.lower() for k in skip_words)
+    ]
     if not sentences:
-        words = transcript_text.strip().split()
-        if len(words) >= 4:
-            return " ".join(words[:max_words]).strip(",;:-")
         return ""
-    # Prefer medium-length impactful sentences (4-10 words)
     scored: list[tuple[int, str]] = []
     for s in sentences:
         w = s.split()
-        if 3 <= len(w) <= 11:
+        if w and w[0].lower() in ("and", "but", "yeah", "okay", "so", "well"):
+            continue
+        if 3 <= len(w) <= 10:
             score = 10 - abs(6 - len(w))
-            if any(k in s.lower() for k in ("never", "wait", "watch", "million", "stop", "impossible", "look", "best", "crazy", "real")):
-                score += 5
+            if any(k in s.lower() for k in ("never", "wait", "watch", "million", "dollar", "risk", "impossible", "crazy", "win", "survive")):
+                score += 6
             scored.append((score, s))
-    if scored:
-        scored.sort(key=lambda x: x[0], reverse=True)
-        best = scored[0][1]
-    else:
-        best = sentences[0]
-    words = best.split()[:max_words]
+    if not scored:
+        return ""
+    scored.sort(key=lambda x: x[0], reverse=True)
+    words = scored[0][1].split()[:max_words]
     return " ".join(words).strip(",;:-")
 
 
@@ -120,12 +121,12 @@ def _build_wishness_hook_and_title(cleaned_topic: str, hook_quote: str, seed_idx
             "This restored my faith ❤️",
             "Wait for the reaction ❤️",
         ]
-    elif any(k in low for k in ("mrbeast", "million", "risk", "roast", "savage", "insane", "shock", "twist")):
+    elif any(k in low for k in ("mrbeast", "million", "dollar", "risk", "survive", "challenge", "insane", "shock", "twist", "100", "last")):
         emoji = "🤯"
         hooks = [
             "He risked EVERYTHING 🤯",
             "Wait until the twist 🤯",
-            "No way he did this 🤯",
+            "Last to leave WINS 🤯",
             "Watch till the very end 🤯",
         ]
     else:
@@ -137,12 +138,12 @@ def _build_wishness_hook_and_title(cleaned_topic: str, hook_quote: str, seed_idx
         ]
 
     hook_banner = hooks[seed_idx % len(hooks)]
-    base_words = [w for w in clean_source_title(cleaned_topic).split() if len(w) >= 2]
-    if hook_quote and (seed_idx % 2 == 1 or len(base_words) < 3):
+    base_words = [w for w in clean_source_title(cleaned_topic).split() if len(w) >= 1]
+    if len(base_words) < 3 and hook_quote:
         base_words = [w for w in hook_quote.split() if len(w) >= 2]
-    short_core = " ".join(base_words[:6]).strip(" -–—,:;!?")
+    short_core = " ".join(base_words[:7]).strip(" -–—,:;!?")
     if not short_core:
-        short_core = "Unbelievable Real Life Moment"
+        short_core = "Unbelievable MrBeast Moment"
     title_4_7 = f"{short_core} {emoji}"
     return _truncate_title(title_4_7, suffix="", max_len=100), hook_banner
 

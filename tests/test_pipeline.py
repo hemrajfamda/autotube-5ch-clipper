@@ -22,7 +22,7 @@ def test_channels_config_loads_all_five_channels() -> None:
     cfg = SystemConfig()
     assert len(cfg.channels) == 5
     assert cfg.get_channel("ch1").name == "MrBeast Clips"
-    assert cfg.get_channel("2").name == "Viral Highlights & Stories"
+    assert cfg.get_channel("2").name == "MrBeast Viral Clips"
     assert cfg.get_channel("hollywood").id == "ch3"
     assert cfg.get_channel("ch4").style_preset == "cinema_clean_letterbox"
     assert cfg.get_channel("ch5").daily_publish_target == 3
