@@ -177,10 +177,20 @@ def run_generate(
                     finally:
                         src_path.unlink(missing_ok=True)
 
-                tg.send_message(
-                    f"✅ <b>[{ch.id.upper()} — {html.escape(ch.name)}]</b> "
-                    f"Generated & staged <b>{generated_for_ch}</b> Shorts in Telegram."
-                )
+                if generated_for_ch > 0:
+                    tg.send_message(
+                        f"✅ <b>[{ch.id.upper()} — {html.escape(ch.name)}]</b> "
+                        f"Generated & staged <b>{generated_for_ch}</b> Shorts in Telegram."
+                    )
+                else:
+                    err_txt = (
+                        f"⚠️ <b>[{ch.id.upper()} — {html.escape(ch.name)}]</b> "
+                        f"0 clips generated (found {len(candidates)} candidate(s) — check YouTube/yt-dlp/cookies logs)."
+                    )
+                    logger.error(err_txt)
+                    tg.send_message(err_txt)
+                    if limit_override:
+                        raise RuntimeError(f"[{ch.id}] 0 clips generated despite explicit --limit {limit_override}")
 
         if delta_out:
             StateManager.write_delta(delta_out, new_items=new_items, new_sources=new_sources)

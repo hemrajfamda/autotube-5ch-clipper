@@ -111,13 +111,22 @@ class SourceFetcher:
         self.state = state_manager
         self.work_dir = Path(work_dir)
 
-    def _base_ydl_opts(self, cookie_file: Optional[Path]) -> dict[str, Any]:
+    def _base_ydl_opts(
+        self,
+        cookie_file: Optional[Path],
+        player_clients: Optional[list[str]] = None,
+    ) -> dict[str, Any]:
         opts: dict[str, Any] = {
             "quiet": True,
             "no_warnings": True,
             "ignoreerrors": True,
             "nocheckcertificate": True,
+            "socket_timeout": 30,
+            "remote_components": ["ejs:github"],
+            "js_runtimes": {"deno": {}, "node": {}},
         }
+        if player_clients:
+            opts["extractor_args"] = {"youtube": {"player_client": player_clients}}
         if cookie_file and cookie_file.exists():
             opts["cookiefile"] = str(cookie_file)
         return opts
@@ -215,52 +224,68 @@ class SourceFetcher:
         candidate: dict[str, Any],
         cookie_file: Optional[Path] = None,
     ) -> Optional[dict[str, Any]]:
-        """Download a candidate source video up to 1080p MP4."""
+        """Download a candidate source video up to 1080p MP4 with multi-client fallback."""
         vid = candidate["source_video_id"]
         dest_dir = self.work_dir / "sources" / channel.id
         dest_dir.mkdir(parents=True, exist_ok=True)
         out_tmpl = str(dest_dir / f"{vid}.%(ext)s")
 
-        dl_opts = self._base_ydl_opts(cookie_file)
-        dl_opts.update(
-            {
-                "format": (
-                    "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/"
-                    "best[height<=1080][ext=mp4]/best[height<=1080]/best"
-                ),
-                "merge_output_format": "mp4",
-                "outtmpl": out_tmpl,
-                "noplaylist": True,
-                "retries": 3,
-                "fragment_retries": 3,
-            }
-        )
+        attempts: list[tuple[Optional[Path], Optional[list[str]]]] = []
+        if cookie_file and cookie_file.exists():
+            attempts.append((cookie_file, None))
+            attempts.append((cookie_file, ["android_vr", "tv", "web"]))
+        attempts.append((None, ["android_vr", "tv", "web_safari"]))
+        attempts.append((None, None))
 
-        try:
-            with yt_dlp.YoutubeDL(dl_opts) as ydl:
-                info = ydl.extract_info(candidate["url"], download=True)
-                if not info:
-                    return None
-                filename = ydl.prepare_filename(info)
-                mp4_path = Path(filename).with_suffix(".mp4")
-                local_path = mp4_path if mp4_path.exists() else Path(filename)
-                if not local_path.exists():
-                    matches = list(dest_dir.glob(f"{vid}.*"))
-                    if not matches:
-                        return None
-                    local_path = matches[0]
-
-                return {
-                    "source_video_id": vid,
-                    "title": info.get("title") or candidate["title"],
-                    "url": info.get("webpage_url") or candidate["url"],
-                    "duration": float(info.get("duration") or candidate.get("duration") or 0.0),
-                    "uploader": info.get("uploader") or candidate.get("uploader") or channel.name,
-                    "local_path": str(local_path),
+        for idx, (cf, clients) in enumerate(attempts, start=1):
+            dl_opts = self._base_ydl_opts(cf, player_clients=clients)
+            dl_opts.update(
+                {
+                    "ignoreerrors": False,
+                    "format": (
+                        "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/"
+                        "best[height<=1080][ext=mp4]/best[height<=1080]/best"
+                    ),
+                    "merge_output_format": "mp4",
+                    "outtmpl": out_tmpl,
+                    "noplaylist": True,
+                    "retries": 2,
+                    "fragment_retries": 2,
                 }
-        except Exception as exc:
-            logger.warning("Download failed for %s (%s): %s", vid, candidate["url"], exc)
-            return None
+            )
+            try:
+                with yt_dlp.YoutubeDL(dl_opts) as ydl:
+                    info = ydl.extract_info(candidate["url"], download=True)
+                    if not info:
+                        continue
+                    filename = ydl.prepare_filename(info)
+                    mp4_path = Path(filename).with_suffix(".mp4")
+                    local_path = mp4_path if mp4_path.exists() else Path(filename)
+                    if not local_path.exists():
+                        matches = list(dest_dir.glob(f"{vid}.*"))
+                        if not matches:
+                            continue
+                        local_path = matches[0]
+
+                    return {
+                        "source_video_id": vid,
+                        "title": info.get("title") or candidate["title"],
+                        "url": info.get("webpage_url") or candidate["url"],
+                        "duration": float(info.get("duration") or candidate.get("duration") or 0.0),
+                        "uploader": info.get("uploader") or candidate.get("uploader") or channel.name,
+                        "local_path": str(local_path),
+                    }
+            except Exception as exc:
+                logger.warning(
+                    "Download attempt %d/%d failed for %s (cookies=%s, clients=%s): %s",
+                    idx,
+                    len(attempts),
+                    vid,
+                    bool(cf),
+                    clients,
+                    exc,
+                )
+        return None
 
     def fetch_background_music(
         self,
@@ -307,22 +332,35 @@ class SourceFetcher:
         if not chosen_url or not chosen_id:
             return None
 
-        dl_opts = self._base_ydl_opts(cookie_file)
-        dl_opts.update(
-            {
-                "format": "bestaudio[ext=m4a]/bestaudio/best",
-                "outtmpl": str(bgm_dir / f"{channel.id}_bgm.%(ext)s"),
-                "noplaylist": True,
-                "retries": 2,
-            }
-        )
-        try:
-            with yt_dlp.YoutubeDL(dl_opts) as ydl:
-                ydl.download([chosen_url])
-            matches = list(bgm_dir.glob(f"{channel.id}_bgm.*"))
-            if matches:
-                logger.info("[%s] Fetched subtle BGM track (%s) -> %s", channel.id, chosen_id, matches[0].name)
-                return matches[0]
-        except Exception as exc:
-            logger.warning("[%s] BGM download failed (%s); continuing without BGM.", channel.id, exc)
+        attempts: list[tuple[Optional[Path], Optional[list[str]]]] = []
+        if cookie_file and cookie_file.exists():
+            attempts.append((cookie_file, None))
+        attempts.append((None, ["android_vr", "tv", "web_safari"]))
+        attempts.append((None, None))
+
+        for cf, clients in attempts:
+            dl_opts = self._base_ydl_opts(cf, player_clients=clients)
+            dl_opts.update(
+                {
+                    "ignoreerrors": False,
+                    "format": "bestaudio[ext=m4a]/bestaudio/best",
+                    "outtmpl": str(bgm_dir / f"{channel.id}_bgm.%(ext)s"),
+                    "noplaylist": True,
+                    "retries": 2,
+                }
+            )
+            try:
+                with yt_dlp.YoutubeDL(dl_opts) as ydl:
+                    ydl.download([chosen_url])
+                matches = list(bgm_dir.glob(f"{channel.id}_bgm.*"))
+                if matches:
+                    logger.info(
+                        "[%s] Fetched subtle BGM track (%s) -> %s",
+                        channel.id,
+                        chosen_id,
+                        matches[0].name,
+                    )
+                    return matches[0]
+            except Exception as exc:
+                logger.warning("[%s] BGM attempt failed (%s); trying fallback...", channel.id, exc)
         return None

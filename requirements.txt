@@ -1,5 +1,5 @@
-# Source discovery & downloading (strictly yt-dlp)
-yt-dlp>=2024.12.0
+# Source discovery & downloading (strictly yt-dlp with EJS/curl-cffi extras)
+yt-dlp[default]>=2026.1.0
 
 # 100% Local & Free Transcription, Vision & Editing
 faster-whisper>=1.0.3
