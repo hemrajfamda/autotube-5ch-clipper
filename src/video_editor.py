@@ -77,13 +77,19 @@ def transcribe_audio_local(
     language: str = "en",
     model_size: Optional[str] = None,
 ) -> list[dict[str, Any]]:
-    """Transcribe WAV locally via faster-whisper and return timestamped segments."""
+    """Transcribe 16kHz mono WAV locally via faster-whisper using a float32 NumPy buffer."""
     size = model_size or os.getenv("WHISPER_MODEL", "tiny")
     model = _get_whisper_model(size)
     lang_arg = None if language in ("auto", "", None) else language
 
+    with wave.open(str(wav_path), "rb") as wf:
+        raw_frames = wf.readframes(wf.getnframes())
+    audio_f32 = np.frombuffer(raw_frames, dtype=np.int16).astype(np.float32) / 32768.0
+    if audio_f32.size == 0:
+        return []
+
     segments_gen, _ = model.transcribe(
-        str(wav_path),
+        audio_f32,
         language=lang_arg,
         beam_size=1,
         vad_filter=True,
