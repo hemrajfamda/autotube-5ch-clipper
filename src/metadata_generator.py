@@ -109,69 +109,145 @@ def _format_timestamp(seconds: float) -> str:
     return f"{mins:02d}:{secs:02d}"
 
 
+def _build_wishness_hook_and_title(cleaned_topic: str, hook_quote: str, seed_idx: int) -> tuple[str, str]:
+    """Build a crisp 4-7 word curiosity/emotional title + 1 emoji and a 3-6 word on-screen hook banner."""
+    low = f"{cleaned_topic} {hook_quote}".lower()
+    if any(k in low for k in ("save", "rescue", "kind", "help", "gift", "love", "reunion", "cry", "heart")):
+        emoji = "❤️‍🩹" if "rescue" in low or "cry" in low else "❤️"
+        hooks = [
+            "Nobody expected this ❤️",
+            "Pure heart of gold ❤️‍🩹",
+            "This restored my faith ❤️",
+            "Wait for the reaction ❤️",
+        ]
+    elif any(k in low for k in ("mrbeast", "million", "risk", "roast", "savage", "insane", "shock", "twist")):
+        emoji = "🤯"
+        hooks = [
+            "He risked EVERYTHING 🤯",
+            "Wait until the twist 🤯",
+            "No way he did this 🤯",
+            "Watch till the very end 🤯",
+        ]
+    else:
+        emoji = ("🤯", "❤️", "❤️‍🩹")[seed_idx % 3]
+        hooks = [
+            f"Wait for this moment {emoji}",
+            f"Nobody saw this coming {emoji}",
+            f"This changed everything {emoji}",
+        ]
+
+    hook_banner = hooks[seed_idx % len(hooks)]
+    base_words = [w for w in clean_source_title(cleaned_topic).split() if len(w) >= 2]
+    if hook_quote and (seed_idx % 2 == 1 or len(base_words) < 3):
+        base_words = [w for w in hook_quote.split() if len(w) >= 2]
+    short_core = " ".join(base_words[:6]).strip(" -–—,:;!?")
+    if not short_core:
+        short_core = "Unbelievable Real Life Moment"
+    title_4_7 = f"{short_core} {emoji}"
+    return _truncate_title(title_4_7, suffix="", max_len=100), hook_banner
+
+
 def generate_short_metadata(
     channel: ChannelConfig,
     source_title: str,
     source_video_id: str,
     transcript_text: str,
     clip_index: int = 0,
+    creator_handle: str = "",
 ) -> dict[str, Any]:
-    """Generate a unique rewritten Short title, SEO description, and tags locally."""
+    """Generate a unique rewritten Short title, Fair Use SEO description, hook banner, and tags locally."""
     cleaned_topic = clean_source_title(source_title)
-    # Trim overly long cleaned topics so hook + topic fit cleanly
     topic_words = cleaned_topic.split()
     short_topic = " ".join(topic_words[:7])
 
     hook_quote = _pick_transcript_hook(transcript_text, max_words=6)
     seed_key = f"{channel.id}:{source_video_id}:{clip_index}:{transcript_text[:40]}"
     digest = int(hashlib.sha256(seed_key.encode("utf-8")).hexdigest(), 16)
-
-    templates = channel.hook_templates or [
-        "Wait For This Moment: {topic}",
-        "Unforgettable Clip: {topic}",
-        "Watch Till The End: {topic}",
-    ]
-    template = templates[(digest + clip_index) % len(templates)]
-
-    # Alternate between source topic and spoken hook phrase for clip uniqueness
-    if hook_quote and (clip_index % 2 == 1 or len(short_topic) < 8):
-        topic_for_title = f"{hook_quote.title()}"
-    else:
-        topic_for_title = short_topic
-
-    raw_title = template.format(topic=topic_for_title)
-    final_title = _truncate_title(raw_title, suffix="#Shorts", max_len=100)
+    credit_handle = (creator_handle or "").strip() or f"@{channel.name.replace(' ', '')}"
+    if not credit_handle.startswith("@"):
+        credit_handle = f"@{credit_handle}"
+    source_url = f"https://www.youtube.com/watch?v={source_video_id}" if source_video_id else ""
 
     keywords = extract_keywords(f"{cleaned_topic} {transcript_text}", max_keywords=10)
-    hashtag_list = list(dict.fromkeys(["#Shorts", *channel.hashtags]))
-    for kw in keywords[:3]:
-        tag = f"#{kw.capitalize()}"
-        if tag not in hashtag_list:
-            hashtag_list.append(tag)
-
     excerpt = transcript_text.strip()[:260]
     if len(transcript_text.strip()) > 260:
         excerpt += "..."
 
-    desc_lines = [
-        f"{final_title}",
-        "",
-    ]
-    if excerpt:
-        desc_lines.extend([f'"{excerpt}"', ""])
-    desc_lines.extend(
-        [
-            f"Channel: {channel.name}",
-            f"Highlights from: {cleaned_topic}",
-            "",
-            "Subscribe for daily high-energy clips and weekly best-of compilations!",
-            "",
-            " ".join(hashtag_list[:10]),
+    if channel.style_preset == "wishness_viral":
+        final_title, hook_banner = _build_wishness_hook_and_title(
+            cleaned_topic, hook_quote, digest + clip_index
+        )
+        niche_tags = ["#shorts"]
+        if any(k in f"{cleaned_topic} {transcript_text}".lower() for k in ("mrbeast", "challenge", "million", "dollar")):
+            niche_tags.extend(["#mrbeast", "#viral"])
+        elif any(k in f"{cleaned_topic} {transcript_text}".lower() for k in ("kind", "rescue", "heart", "love", "help")):
+            niche_tags.extend(["#wholesome", "#heartwarming"])
+        else:
+            niche_tags.extend(["#wholesome", "#viral"])
+        for kw in keywords[:1]:
+            tag = f"#{kw.lower()}"
+            if tag not in niche_tags:
+                niche_tags.append(tag)
+        hashtag_list = niche_tags[:4]
+
+        desc_lines = [final_title, "", f"C: {credit_handle}"]
+        if source_url:
+            desc_lines.append(f"Source: {source_url}")
+        if excerpt:
+            desc_lines.extend(["", f'"{excerpt}"'])
+        desc_lines.extend(
+            [
+                "",
+                "This video falls under the Fair Use Doctrine (17 U.S.C. §107). It is intended for educational and transformative purposes, with original commentary and added value beyond the source material.",
+                "",
+                " ".join(hashtag_list),
+            ]
+        )
+        timeline = [
+            "00:00-00:03 | Peak Hook + 3-6w On-Screen Banner + Whoosh SFX",
+            "00:03-00:24 | Dead-Air Cut + Punch-Zooms (105%-115% q2.5s) + Yellow/Red/Green Captions",
+            "Final 3-5s | Emotional Riser -> Payoff Cut + Bass Hit & Clean Loop",
         ]
-    )
+    else:
+        templates = channel.hook_templates or [
+            "Wait For This Moment: {topic}",
+            "Unforgettable Clip: {topic}",
+            "Watch Till The End: {topic}",
+        ]
+        template = templates[(digest + clip_index) % len(templates)]
+
+        if hook_quote and (clip_index % 2 == 1 or len(short_topic) < 8):
+            topic_for_title = f"{hook_quote.title()}"
+        else:
+            topic_for_title = short_topic
+
+        raw_title = template.format(topic=topic_for_title)
+        final_title = _truncate_title(raw_title, suffix="#Shorts", max_len=100)
+        hook_banner = f"{short_topic}"
+
+        hashtag_list = list(dict.fromkeys(["#Shorts", *channel.hashtags]))
+        for kw in keywords[:3]:
+            tag = f"#{kw.capitalize()}"
+            if tag not in hashtag_list:
+                hashtag_list.append(tag)
+
+        desc_lines = [f"{final_title}", ""]
+        if excerpt:
+            desc_lines.extend([f'"{excerpt}"', ""])
+        desc_lines.extend(
+            [
+                f"C: {credit_handle}",
+                f"Highlights from: {cleaned_topic}",
+                f"Source: {source_url}" if source_url else "",
+                "",
+                "This video falls under the Fair Use Doctrine (17 U.S.C. §107). It is intended for educational and transformative purposes, with original commentary and added value beyond the source material.",
+                "",
+                " ".join(hashtag_list[:10]),
+            ]
+        )
+        timeline = []
 
     tags = [h.lstrip("#") for h in hashtag_list] + keywords[:6]
-    # Deduplicate tags preserving order (YouTube accepts up to ~500 chars total)
     unique_tags: list[str] = []
     seen = set()
     for t in tags:
@@ -182,9 +258,12 @@ def generate_short_metadata(
 
     return {
         "title": final_title,
-        "description": "\n".join(desc_lines),
+        "description": "\n".join(line for line in desc_lines if line is not None),
         "tags": unique_tags[:15],
         "keywords": keywords,
+        "hook_banner": hook_banner,
+        "creator_handle": credit_handle,
+        "timeline": timeline,
     }
 
 

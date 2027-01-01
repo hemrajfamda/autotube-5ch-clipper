@@ -147,6 +147,8 @@ class TelegramManager:
         video_type: str,
         title: str,
         source_ids: list[str],
+        creator_handle: str = "",
+        hook_banner: str = "",
     ) -> tuple[str, int]:
         """Upload generated video to TELEGRAM_GROUP_ID and return (file_id, message_id)."""
         if not self.is_configured():
@@ -158,9 +160,11 @@ class TelegramManager:
             f"🔗 <a href=\"https://www.youtube.com/watch?v={html.escape(sid)}\">Source Video ({html.escape(sid)})</a>"
             for sid in source_ids[:3]
         )
+        credit_line = f"\n<b>Credit:</b> <code>{html.escape(creator_handle)}</code>" if creator_handle else ""
+        hook_line = f"\n<b>Hook:</b> {html.escape(hook_banner)}" if hook_banner else ""
         caption = (
             f"🎬 <b>[{channel_id.upper()} | {video_type.upper()}]</b>\n"
-            f"<b>Title:</b> {html.escape(title)}\n"
+            f"<b>Title:</b> {html.escape(title)}{hook_line}{credit_line}\n"
             f"{src_links}\n"
             f"<b>Source ID:</b> <code>{html.escape(','.join(source_ids))}</code>"
         )[:1020]

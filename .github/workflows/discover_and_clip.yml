@@ -28,7 +28,7 @@ on:
         default: false
         type: boolean
       preset_group:
-        description: "Preset group or single preset (cinema_clean_letterbox, cinematic_5, hud_3, neon_two_tier, warm_serif_glow, recap_bold_caps, moody_attitude_cut, clean_dialogue_cut)"
+        description: "Preset group or single preset (wishness_viral, cinema_clean_letterbox, cinematic_5, hud_3, neon_two_tier, warm_serif_glow, recap_bold_caps, moody_attitude_cut, clean_dialogue_cut)"
         required: false
         default: ""
       aspect_ratio:

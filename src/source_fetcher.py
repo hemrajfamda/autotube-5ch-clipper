@@ -233,6 +233,11 @@ class SourceFetcher:
                     if not url:
                         url = f"https://www.youtube.com/watch?v={vid}"
 
+                    raw_handle = str(
+                        entry.get("uploader_id") or entry.get("channel_handle") or entry.get("uploader") or channel.name
+                    ).strip()
+                    if raw_handle and not raw_handle.startswith("@"):
+                        raw_handle = "@" + "".join(raw_handle.split())[:30]
                     candidates.append(
                         {
                             "source_video_id": vid,
@@ -240,6 +245,7 @@ class SourceFetcher:
                             "url": url,
                             "duration": duration,
                             "uploader": entry.get("uploader") or channel.name,
+                            "uploader_handle": raw_handle or f"@{channel.name.replace(' ', '')}",
                         }
                     )
                     if len(candidates) >= max_candidates:
@@ -301,12 +307,22 @@ class SourceFetcher:
                             continue
                         local_path = matches[0]
 
+                    raw_h = str(
+                        info.get("uploader_id")
+                        or info.get("channel_handle")
+                        or info.get("uploader")
+                        or candidate.get("uploader_handle")
+                        or channel.name
+                    ).strip()
+                    if raw_h and not raw_h.startswith("@"):
+                        raw_h = "@" + "".join(raw_h.split())[:30]
                     return {
                         "source_video_id": vid,
                         "title": info.get("title") or candidate["title"],
                         "url": info.get("webpage_url") or candidate["url"],
                         "duration": float(info.get("duration") or candidate.get("duration") or 0.0),
                         "uploader": info.get("uploader") or candidate.get("uploader") or channel.name,
+                        "uploader_handle": raw_h,
                         "local_path": str(local_path),
                     }
             except Exception as exc:

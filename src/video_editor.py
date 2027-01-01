@@ -66,6 +66,7 @@ CINEMATIC_PRESETS = (
     "recap_bold_caps",
     "moody_attitude_cut",
     "clean_dialogue_cut",
+    "wishness_viral",
 )
 
 
@@ -520,6 +521,115 @@ def _apply_cinematic_grade(
     return np.clip(graded, 0, 255).astype(np.uint8)
 
 
+WISHNESS_YELLOW_WORDS = frozenset({
+    "million", "billion", "dollar", "dollars", "money", "rich", "win", "won",
+    "prize", "secret", "shocking", "surprise", "changed", "forever", "everything",
+    "impossible", "insane", "crazy", "genius", "finally", "truth", "watch", "wait",
+    "unexpected", "moment", "luck", "golden", "dream", "future",
+})
+WISHNESS_RED_WORDS = frozenset({
+    "risk", "risked", "danger", "stop", "never", "lost", "lose", "fail", "failed",
+    "cried", "crying", "tears", "broken", "pain", "dead", "die", "wrong", "worst",
+    "destroy", "fear", "scared", "savage", "angry", "shock", "exploded", "trap",
+    "trapped", "emergency", "critical", "broke", "fire",
+})
+WISHNESS_GREEN_WORDS = frozenset({
+    "saved", "save", "help", "helped", "kind", "kindness", "love", "loved",
+    "smile", "happy", "hope", "free", "gift", "gave", "wholesome", "respect",
+    "hero", "alive", "safe", "peace", "success", "miracle", "blessed", "pure",
+    "heart", "honest", "family", "friend",
+})
+
+
+def _wishness_word_color(word: str, word_index: int) -> tuple[int, int, int, int]:
+    """Return RGBA highlight color (Yellow / Red / Green) for emotional/action words, else Crisp White."""
+    clean = re.sub(r"[^a-z]", "", word.lower())
+    if clean in WISHNESS_RED_WORDS:
+        return (255, 52, 52, 255)      # Red
+    if clean in WISHNESS_GREEN_WORDS:
+        return (56, 255, 110, 255)     # Green
+    if clean in WISHNESS_YELLOW_WORDS:
+        return (255, 230, 0, 255)      # Yellow
+    if word_index % 4 == 1 and len(clean) >= 5:
+        return (255, 230, 0, 255)
+    return (255, 255, 255, 255)
+
+
+def synthesize_wishness_sfx_wav(
+    duration_sec: float,
+    output_wav: Path,
+    include_ambient_piano: bool = False,
+    sample_rate: int = 48000,
+) -> Path:
+    """Synthesize crisp local SFX (whooshes, riser, payoff bass-hit/chime + optional soft ambient chord pad)."""
+    output_wav.parent.mkdir(parents=True, exist_ok=True)
+    n_samples = max(1, int(round(duration_sec * sample_rate)))
+    bed = np.zeros(n_samples, dtype=np.float32)
+
+    def _add_whoosh(t_center: float, amp: float = 0.20, dur: float = 0.28) -> None:
+        i0 = max(0, int((t_center - dur * 0.5) * sample_rate))
+        seg_len = min(int(dur * sample_rate), n_samples - i0)
+        if seg_len <= 32:
+            return
+        rng = np.random.default_rng(int(t_center * 1000) + 19)
+        noise = rng.standard_normal(seg_len).astype(np.float32)
+        kernel = np.ones(21, dtype=np.float32) / 21.0
+        smooth = np.convolve(noise, kernel, mode="same")
+        lt = np.linspace(0.0, 1.0, seg_len, endpoint=False, dtype=np.float32)
+        env = np.sin(np.pi * lt) ** 1.8
+        bed[i0 : i0 + seg_len] += amp * smooth * env
+
+    def _add_sub_hit(t_start: float, amp: float = 0.28, dur: float = 0.55) -> None:
+        i0 = max(0, int(t_start * sample_rate))
+        seg_len = min(int(dur * sample_rate), n_samples - i0)
+        if seg_len <= 32:
+            return
+        lt = np.linspace(0.0, seg_len / sample_rate, seg_len, endpoint=False, dtype=np.float32)
+        freq = (120.0 - 42.0) * np.exp(-lt * 5.0) + 42.0
+        env = np.exp(-lt * 5.4)
+        chime = 0.08 * np.sin(2.0 * np.pi * 659.25 * lt) * np.exp(-lt * 4.0)
+        bed[i0 : i0 + seg_len] += amp * np.sin(2.0 * np.pi * freq * lt) * env + chime
+
+    # Hook pop whoosh + punch-zoom whooshes every 2.5s
+    _add_whoosh(0.14, amp=0.22, dur=0.30)
+    t_mark = 2.5
+    while t_mark < duration_sec - 2.0:
+        _add_whoosh(t_mark, amp=0.14, dur=0.24)
+        t_mark += 2.5
+
+    # Subtle tension riser right before final payoff + bass hit/chime at payoff
+    payoff_t = max(2.8, duration_sec - 3.2)
+    riser_dur = min(1.8, max(0.6, payoff_t - 0.5))
+    r0 = max(0, int((payoff_t - riser_dur) * sample_rate))
+    r_len = min(int(riser_dur * sample_rate), n_samples - r0)
+    if r_len > 64:
+        lt_r = np.linspace(0.0, 1.0, r_len, endpoint=False, dtype=np.float32)
+        rng_r = np.random.default_rng(77)
+        swell = np.convolve(rng_r.standard_normal(r_len).astype(np.float32), np.ones(15) / 15.0, mode="same")
+        bed[r0 : r0 + r_len] += 0.14 * swell * (lt_r ** 2.0)
+    _add_sub_hit(payoff_t, amp=0.26, dur=0.60)
+
+    # Optional soft emotional ambient piano-like pad (-21 dB vibe) when no external BGM track exists
+    if include_ambient_piano:
+        t_all = np.linspace(0.0, duration_sec, n_samples, endpoint=False, dtype=np.float32)
+        pad = (
+            0.032 * np.sin(2.0 * np.pi * 220.0 * t_all)
+            + 0.022 * np.sin(2.0 * np.pi * 261.63 * t_all)
+            + 0.018 * np.sin(2.0 * np.pi * 329.63 * t_all)
+        )
+        pulse = 0.65 + 0.35 * np.sin(2.0 * np.pi * 0.25 * t_all)
+        bed += pad * pulse
+
+    pcm = np.clip(bed * 32767.0, -32767, 32767).astype(np.int16)
+    stereo = np.column_stack([pcm, pcm]).tobytes()
+    with wave.open(str(output_wav), "wb") as wf:
+        wf.setnchannels(2)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(stereo)
+    return output_wav
+
+
 # ----------------------------------------------------------------------
 # Visual Overlay, Neon Glow & Editorial Typography Renderers
 # ----------------------------------------------------------------------
@@ -686,6 +796,39 @@ class CaptionRenderer:
             f_cap = self._pick(phrase, self.font_sans_bold, self.font_deva_hero)
             draw_lines(phrase, 36, f_cap, (255, 255, 255, 255), glow_rgb=(245, 245, 245), glow_radius=5, stroke_w=3)
 
+        elif style == "wishness_viral":
+            words = [w for w in f"{hero} {support}".strip().split() if w][:6]
+            lines_words = [words[:3], words[3:6]] if len(words) > 3 else [words]
+            cur_y = 32
+            for row_idx, w_row in enumerate(lines_words):
+                if not w_row:
+                    continue
+                sample_line = " ".join(w_row)
+                f_cap = self._pick(sample_line, self.font_sans_bold, self.font_deva_hero)
+                space_w = 16
+                word_boxes = []
+                total_w = 0
+                max_h = 0
+                for wi, w in enumerate(w_row):
+                    wb = draw.textbbox((0, 0), w, font=f_cap)
+                    ww, wh = wb[2] - wb[0], wb[3] - wb[1]
+                    word_boxes.append((w, ww, wh, _wishness_word_color(w, chunk_index + row_idx * 3 + wi)))
+                    total_w += ww + (space_w if wi > 0 else 0)
+                    max_h = max(max_h, wh)
+                cur_x = max(24, (patch_w - total_w) // 2)
+                for w, ww, _, col in word_boxes:
+                    draw.text((cur_x + 3, cur_y + 5), w, font=f_cap, fill=(0, 0, 0, 225))
+                    draw.text(
+                        (cur_x, cur_y),
+                        w,
+                        font=f_cap,
+                        fill=col,
+                        stroke_width=5,
+                        stroke_fill=(0, 0, 0, 250),
+                    )
+                    cur_x += ww + space_w
+                cur_y += max_h + 18
+
         else:
             f1 = self._pick(hero, self.font_hero, self.font_deva_hero)
             f2 = self._pick(support, self.font_support, self.font_deva_support)
@@ -723,6 +866,43 @@ class CaptionRenderer:
 
         draw.text((x + 2, y + 2), label, font=self.font_watermark, fill=(0, 0, 0, 160))
         draw.text((x, y), label, font=self.font_watermark, fill=fill)
+
+        rgba = np.array(img)
+        bgra = cv2.cvtColor(rgba, cv2.COLOR_RGBA2BGRA)
+        self._cache[key] = bgra
+        return bgra
+
+    def render_hook_banner_patch(self, hook_text: str) -> np.ndarray:
+        """Render a punchy 3-6 word 0-3s top-center viral hook banner."""
+        key = ("hook", hook_text, self.out_w)
+        if key in self._cache:
+            return self._cache[key]
+
+        patch_w, patch_h = self.out_w, 160
+        img = Image.new("RGBA", (patch_w, patch_h), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(img)
+        clean = " ".join((hook_text or "Wait until the end!").split()[:7])
+        f_hook = self._pick(clean, self.font_sans_bold, self.font_deva_hero)
+        lines = self._wrap_lines(draw, clean, f_hook, patch_w - 140)
+        if lines:
+            cur_y = 24
+            box_w = min(patch_w - 90, max(360, max((draw.textbbox((0, 0), ln, font=f_hook)[2] - draw.textbbox((0, 0), ln, font=f_hook)[0]) for ln in lines) + 64))
+            box_x1 = (patch_w - box_w) // 2
+            box_y2 = min(patch_h - 10, 24 + len(lines) * 66 + 24)
+            draw.rounded_rectangle(
+                (box_x1, 10, box_x1 + box_w, box_y2),
+                radius=22,
+                fill=(18, 18, 22, 215),
+                outline=(255, 230, 0, 235),
+                width=4,
+            )
+            for ln in lines:
+                lb = draw.textbbox((0, 0), ln, font=f_hook)
+                lw, lh = lb[2] - lb[0], lb[3] - lb[1]
+                lx = (patch_w - lw) // 2
+                draw.text((lx + 2, cur_y + 3), ln, font=f_hook, fill=(0, 0, 0, 220))
+                draw.text((lx, cur_y), ln, font=f_hook, fill=(255, 255, 255, 255))
+                cur_y += lh + 12
 
         rgba = np.array(img)
         bgra = cv2.cvtColor(rgba, cv2.COLOR_RGBA2BGRA)
@@ -992,15 +1172,16 @@ class VideoEditor:
         style_preset: str = "neon_two_tier",
         channel_label: str = "AUTO",
         bgm_path: Optional[Path] = None,
-        bgm_volume: float = 0.13,
+        bgm_volume: float = 0.10,
         aspect_ratio: str = "9:16",
         fps_target: int = 30,
         trim_pauses: bool = True,
         watermark_text: str = "",
+        hook_banner_text: str = "",
     ) -> Path:
         """Cut, pause-trim, face-track, grade, zoom, render preset & captions, unsharp, loudnorm -16 LUFS."""
         out_w, out_h = OUT_DIMS.get(aspect_ratio, (OUT_W, OUT_H))
-        fps_out = 60 if fps_target >= 60 else 30
+        fps_out = 60 if (fps_target >= 60 or style_preset == "wishness_viral") else 30
 
         output_path.parent.mkdir(parents=True, exist_ok=True)
         temp_segment = output_path.with_name(f"{output_path.stem}_raw_seg.mp4")
@@ -1188,6 +1369,18 @@ class VideoEditor:
                     elif style_preset == "clean_dialogue_cut":
                         wm = cap_renderer.render_watermark_patch(wm_handle, position="bottom_center")
                         _alpha_composite_bgra(canvas, wm, out_h - 115)
+                    elif style_preset == "wishness_viral":
+                        if t_rel <= 3.0:
+                            hook_patch = cap_renderer.render_hook_banner_patch(
+                                hook_banner_text or "Wait until the end 🤯"
+                            )
+                            _alpha_composite_bgra(canvas, hook_patch, int(out_h * 0.13))
+                        c_idx, active_cap = self._find_active_caption(active_captions, t_rel)
+                        if active_cap:
+                            patch = cap_renderer.render_caption_patch(
+                                active_cap.hero_text, active_cap.support_text, style_preset, chunk_index=c_idx
+                            )
+                            _alpha_composite_bgra(canvas, patch, int(out_h * 0.67))
 
                 elif style_preset == "depth_node_hud":
                     canvas = self._render_style_b_frame(
@@ -1265,11 +1458,57 @@ class VideoEditor:
             if writer_proc.poll() is None:
                 writer_proc.kill()
 
-        # 2. Mux video + -16 LUFS 48kHz stereo normalized audio (+ subtle BGM) with zero truncation
+        # 2. Mux video + -16 LUFS 48kHz stereo normalized audio (+ subtle BGM + SFX) with zero truncation
         seg_info = probe_media_info(temp_segment)
         has_bgm = bgm_path is not None and bgm_path.exists()
+        sfx_wav: Optional[Path] = None
+        if style_preset == "wishness_viral":
+            sfx_wav = output_path.with_name(f"{output_path.stem}_sfx.wav")
+            synthesize_wishness_sfx_wav(
+                duration_sec=max(1.0, float(seg_info.get("duration") or segment.duration_sec)),
+                output_wav=sfx_wav,
+                include_ambient_piano=not has_bgm,
+            )
 
-        if seg_info["has_audio"] and has_bgm:
+        if seg_info["has_audio"] and has_bgm and sfx_wav and sfx_wav.exists():
+            run_ffmpeg(
+                [
+                    "-i",
+                    str(temp_video_only),
+                    "-i",
+                    str(temp_segment),
+                    "-stream_loop",
+                    "-1",
+                    "-i",
+                    str(bgm_path),
+                    "-i",
+                    str(sfx_wav),
+                    "-filter_complex",
+                    (
+                        "[1:a]aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo[voice];"
+                        "[2:a]aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo,"
+                        f"highpass=f=120,lowpass=f=5500,volume={bgm_volume:.2f}[bgm];"
+                        "[3:a]aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo,volume=0.32[sfx];"
+                        "[voice][bgm][sfx]amix=inputs=3:duration=first:normalize=0,"
+                        "loudnorm=I=-16:TP=-1.5:LRA=11[aout]"
+                    ),
+                    "-map",
+                    "0:v:0",
+                    "-map",
+                    "[aout]",
+                    "-c:v",
+                    "copy",
+                    "-c:a",
+                    "aac",
+                    "-b:a",
+                    "192k",
+                    "-shortest",
+                    "-movflags",
+                    "+faststart",
+                    str(output_path),
+                ]
+            )
+        elif seg_info["has_audio"] and has_bgm:
             run_ffmpeg(
                 [
                     "-i",
@@ -1286,6 +1525,38 @@ class VideoEditor:
                         "[2:a]aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo,"
                         f"highpass=f=120,lowpass=f=5500,volume={bgm_volume:.2f}[bgm];"
                         "[voice][bgm]amix=inputs=2:duration=first:normalize=0,"
+                        "loudnorm=I=-16:TP=-1.5:LRA=11[aout]"
+                    ),
+                    "-map",
+                    "0:v:0",
+                    "-map",
+                    "[aout]",
+                    "-c:v",
+                    "copy",
+                    "-c:a",
+                    "aac",
+                    "-b:a",
+                    "192k",
+                    "-shortest",
+                    "-movflags",
+                    "+faststart",
+                    str(output_path),
+                ]
+            )
+        elif seg_info["has_audio"] and sfx_wav and sfx_wav.exists():
+            run_ffmpeg(
+                [
+                    "-i",
+                    str(temp_video_only),
+                    "-i",
+                    str(temp_segment),
+                    "-i",
+                    str(sfx_wav),
+                    "-filter_complex",
+                    (
+                        "[1:a]aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo[voice];"
+                        "[2:a]aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo,volume=0.35[sfx];"
+                        "[voice][sfx]amix=inputs=2:duration=first:normalize=0,"
                         "loudnorm=I=-16:TP=-1.5:LRA=11[aout]"
                     ),
                     "-map",
@@ -1353,7 +1624,7 @@ class VideoEditor:
                 ]
             )
 
-        for tmp in (temp_segment, temp_video_only):
+        for tmp in (temp_segment, temp_video_only, *( [sfx_wav] if sfx_wav else [] )):
             try:
                 tmp.unlink(missing_ok=True)
             except OSError:
@@ -1374,9 +1645,14 @@ class VideoEditor:
         progress: float,
         beat_times: list[float],
     ) -> np.ndarray:
-        """Render frame for Presets A-E with face-centered framing, dynamic zoom/cuts, & color grade."""
-        # Compute dynamic zoom factor (1.00x -> 1.06x) based on preset pacing
-        if preset == "recap_bold_caps":
+        """Render frame for Presets A-E and wishness_viral with dynamic zoom & color grade."""
+        # Compute dynamic zoom factor based on preset pacing
+        if preset == "wishness_viral":
+            # Fast @wishness.shorts pacing: alternating subtle punch-in zooms 105%->115% every 2.5s
+            shot_idx = int(t_rel // 2.5)
+            in_shot = (t_rel % 2.5) / 2.5
+            zoom = (1.05 + 0.10 * in_shot) if (shot_idx % 2 == 0) else (1.10 + 0.05 * in_shot)
+        elif preset == "recap_bold_caps":
             # Fast-paced shot change every 2.5s (1.00x vs 1.06x punch)
             shot_idx = int(t_rel // 2.5)
             zoom = 1.06 if (shot_idx % 2 == 1) else 1.00

@@ -22,7 +22,7 @@ def test_channels_config_loads_all_five_channels() -> None:
     cfg = SystemConfig()
     assert len(cfg.channels) == 5
     assert cfg.get_channel("ch1").name == "MrBeast Clips"
-    assert cfg.get_channel("2").name == "Indian Movies Clips"
+    assert cfg.get_channel("2").name == "Viral Highlights & Stories"
     assert cfg.get_channel("hollywood").id == "ch3"
     assert cfg.get_channel("ch4").style_preset == "cinema_clean_letterbox"
     assert cfg.get_channel("ch5").daily_publish_target == 3
@@ -473,3 +473,69 @@ def test_sheets_scheduler_and_extended_bot_commands(
     assert "No published" in tg._execute_command("/uploaded", "", None)
     assert "Google Sheet" in tg._execute_command("/sheet", "", None)
 
+
+def test_wishness_viral_preset_and_fair_use_metadata(tmp_path: Path) -> None:
+    import subprocess
+    from src.main import build_parser
+    from src.metadata_generator import generate_short_metadata
+    from src.video_editor import CaptionChunk, HighlightSegment, VideoEditor
+
+    cfg = SystemConfig()
+    ch2 = cfg.get_channel("ch2")
+    assert ch2.style_preset == "wishness_viral"
+
+    meta = generate_short_metadata(
+        channel=ch2,
+        source_title="He Saved 100 Strangers With Zero Hesitation",
+        source_video_id="dQw4w9WgXcQ",
+        transcript_text="He risked everything right here and saved them all.",
+        clip_index=0,
+        creator_handle="@MrBeast",
+    )
+    assert "C: @MrBeast" in meta["description"]
+    assert "17 U.S.C." in meta["description"]
+    assert "https://www.youtube.com/watch?v=dQw4w9WgXcQ" in meta["description"]
+    assert meta["hook_banner"]
+
+    parsed = build_parser().parse_args(["--mode", "publish", "--channel", "ch2", "--count", "3", "--force"])
+    assert parsed.count == 3 and parsed.force is True
+
+    src_mp4 = tmp_path / "wish_src.mp4"
+    run_ffmpeg(
+        [
+            "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=30:duration=3.0",
+            "-f", "lavfi", "-i", "sine=frequency=440:duration=3.0",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(src_mp4),
+        ]
+    )
+    seg = HighlightSegment(
+        start_sec=0.0,
+        end_sec=3.0,
+        duration_sec=3.0,
+        transcript_text="He risked everything and saved them all",
+        captions=[CaptionChunk(0.2, 2.7, "HE RISKED", "everything and saved them")],
+        energy_score=0.95,
+    )
+    out_mp4 = tmp_path / "wish_out.mp4"
+    editor = VideoEditor()
+    try:
+        editor.render_short_clip(
+            source_video_path=src_mp4,
+            segment=seg,
+            output_path=out_mp4,
+            style_preset="wishness_viral",
+            channel_label="@MrBeast",
+            hook_banner_text=meta["hook_banner"],
+            trim_pauses=False,
+        )
+    finally:
+        editor.close()
+    assert out_mp4.exists() and out_mp4.stat().st_size > 10_000
+    fps_raw = subprocess.check_output(
+        [
+            "ffprobe", "-v", "error", "-select_streams", "v:0",
+            "-show_entries", "stream=r_frame_rate", "-of", "csv=p=0", str(out_mp4),
+        ],
+        text=True,
+    ).strip()
+    assert fps_raw.startswith("60/")

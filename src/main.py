@@ -127,6 +127,19 @@ def run_generate(
                                 if preset_cycle is not None
                                 else ch.style_preset
                             )
+                            creator_handle = (
+                                dl.get("uploader_handle")
+                                or dl.get("uploader")
+                                or ch.name
+                            )
+                            meta = generate_short_metadata(
+                                channel=ch,
+                                source_title=src_title,
+                                source_video_id=src_id,
+                                transcript_text=seg.transcript_text,
+                                clip_index=generated_for_ch,
+                                creator_handle=creator_handle,
+                            )
                             out_clip = (
                                 work_dir
                                 / "outputs"
@@ -138,20 +151,14 @@ def run_generate(
                                 segment=seg,
                                 output_path=out_clip,
                                 style_preset=active_style,
-                                channel_label=ch.name,
+                                channel_label=meta.get("creator_handle") or ch.name,
                                 bgm_path=bgm_path,
                                 aspect_ratio=aspect_ratio,
                                 fps_target=fps_target,
-                            )
-                            meta = generate_short_metadata(
-                                channel=ch,
-                                source_title=src_title,
-                                source_video_id=src_id,
-                                transcript_text=seg.transcript_text,
-                                clip_index=generated_for_ch,
+                                hook_banner_text=meta.get("hook_banner", ""),
                             )
                             tg_title = (
-                                f"[PRESET {generated_for_ch + 1}: {active_style}] {meta['title']}"
+                                f"[{active_style}] {meta['title']}"
                                 if preset_cycle is not None
                                 else meta["title"]
                             )
@@ -161,6 +168,8 @@ def run_generate(
                                 video_type="SHORT",
                                 title=tg_title,
                                 source_ids=[src_id],
+                                creator_handle=meta.get("creator_handle", ""),
+                                hook_banner=meta.get("hook_banner", ""),
                             )
                             item = state.enqueue_item(
                                 channel_id=ch.id,
@@ -354,6 +363,7 @@ def run_publish(
     channel_arg: str,
     video_type: str = "SHORT",
     force: bool = False,
+    count: int = 1,
 ) -> None:
     from src.config import is_dry_run
     from src.sheets_sync import sync_to_google_sheet
@@ -362,6 +372,7 @@ def run_publish(
     work_dir = get_work_dir()
     uploader = YouTubeUploader()
     vtype = video_type.upper()
+    batch_count = max(1, int(count or 1))
 
     for ch in _resolve_target_channels(cfg, channel_arg):
         if not ch.enabled or state.is_channel_paused(ch.id):
@@ -376,64 +387,66 @@ def run_publish(
             )
             continue
 
-        if vtype == "SHORT" and not force:
-            pub_today = state.get_daily_publish_count(ch.id)
-            if pub_today >= ch.daily_publish_target:
-                logger.info(
-                    "[%s] Daily Short limit reached (%d/%d) for %s.",
-                    ch.id,
-                    pub_today,
-                    ch.daily_publish_target,
-                    today_ist_str(),
+        for _ in range(batch_count):
+            if vtype == "SHORT" and not force:
+                pub_today = state.get_daily_publish_count(ch.id)
+                if pub_today >= ch.daily_publish_target:
+                    logger.info(
+                        "[%s] Daily Short limit reached (%d/%d) for %s.",
+                        ch.id,
+                        pub_today,
+                        ch.daily_publish_target,
+                        today_ist_str(),
+                    )
+                    break
+
+            item = state.get_next_publishable(ch.id, video_type=vtype)
+            if not item:
+                logger.info("[%s] No staged %s video available to publish.", ch.id, vtype)
+                break
+
+            temp_video = work_dir / "publish_tmp" / f"{item['id']}.mp4"
+            try:
+                tg.download_video(
+                    item["telegram_file_id"],
+                    item["telegram_message_id"],
+                    temp_video,
                 )
-                continue
+                res = uploader.upload_video(
+                    channel=ch,
+                    video_path=temp_video,
+                    title=item["title"],
+                    description=item["description"],
+                    tags=item.get("tags", []),
+                    video_type=vtype,
+                )
+                state.mark_published(item["id"], res["youtube_video_id"], res["youtube_url"])
+                if vtype == "SHORT":
+                    state.increment_daily_publish_count(ch.id)
 
-        item = state.get_next_publishable(ch.id, video_type=vtype)
-        if not item:
-            logger.info("[%s] No staged %s video available to publish.", ch.id, vtype)
-            continue
-
-        temp_video = work_dir / "publish_tmp" / f"{item['id']}.mp4"
-        try:
-            tg.download_video(
-                item["telegram_file_id"],
-                item["telegram_message_id"],
-                temp_video,
-            )
-            res = uploader.upload_video(
-                channel=ch,
-                video_path=temp_video,
-                title=item["title"],
-                description=item["description"],
-                tags=item.get("tags", []),
-                video_type=vtype,
-            )
-            state.mark_published(item["id"], res["youtube_video_id"], res["youtube_url"])
-            if vtype == "SHORT":
-                state.increment_daily_publish_count(ch.id)
-
-            src_id = (item.get("source_video_ids") or [""])[0]
-            src_line = (
-                f"\n<b>Source:</b> https://www.youtube.com/watch?v={html.escape(src_id)}"
-                if src_id
-                else ""
-            )
-            tg.send_message(
-                f"🚀 <b>Published [{ch.id.upper()} | {vtype}]</b>\n"
-                f"<b>Title:</b> {html.escape(item['title'])}\n"
-                f"<b>Live URL:</b> {res['youtube_url']}{src_line}\n"
-                f"<b>Time (IST):</b> <code>{now_ist_iso()}</code>"
-            )
-        except Exception as exc:
-            logger.exception("[%s] Publish failed for %s: %s", ch.id, item["id"], exc)
-            state.mark_failed(item["id"], str(exc))
-            tg.send_message(
-                f"❌ <b>Publish Failed [{ch.id.upper()} | {vtype}]</b>\n"
-                f"<b>Item:</b> <code>{item['id']}</code>\n"
-                f"<b>Error:</b> <code>{html.escape(str(exc)[:350])}</code>"
-            )
-        finally:
-            temp_video.unlink(missing_ok=True)
+                src_id = (item.get("source_video_ids") or [""])[0]
+                src_line = (
+                    f"\n<b>Source:</b> https://www.youtube.com/watch?v={html.escape(src_id)}"
+                    if src_id
+                    else ""
+                )
+                tg.send_message(
+                    f"🚀 <b>Published [{ch.id.upper()} | {vtype}]</b>\n"
+                    f"<b>Title:</b> {html.escape(item['title'])}\n"
+                    f"<b>Live YouTube URL:</b> {res['youtube_url']}{src_line}\n"
+                    f"<b>Time (IST):</b> <code>{now_ist_iso()}</code>"
+                )
+            except Exception as exc:
+                logger.exception("[%s] Publish failed for %s: %s", ch.id, item["id"], exc)
+                state.mark_failed(item["id"], str(exc))
+                tg.send_message(
+                    f"❌ <b>Publish Failed [{ch.id.upper()} | {vtype}]</b>\n"
+                    f"<b>Item:</b> <code>{item['id']}</code>\n"
+                    f"<b>Error:</b> <code>{html.escape(str(exc)[:350])}</code>"
+                )
+                break
+            finally:
+                temp_video.unlink(missing_ok=True)
 
     tg.update_pinned_status()
     sync_to_google_sheet(cfg, state)
@@ -491,6 +504,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Video type for --mode publish",
     )
     parser.add_argument("--limit", type=int, default=None, help="Override clips target for --mode generate")
+    parser.add_argument("--count", type=int, default=1, help="Number of queued items to publish per channel")
     parser.add_argument("--force", action="store_true", help="Ignore daily cap on --mode publish")
     parser.add_argument("--skip-transcribe", action="store_true", help="Skip Whisper during --mode generate")
     parser.add_argument(
@@ -501,7 +515,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--preset-group",
         default="",
-        help="Preset group or single preset: cinema_clean_letterbox, cinematic_5, hud_3, neon_two_tier, warm_serif_glow, recap_bold_caps, moody_attitude_cut, clean_dialogue_cut",
+        help="Preset group or single preset: wishness_viral, cinema_clean_letterbox, cinematic_5, hud_3, neon_two_tier, warm_serif_glow, recap_bold_caps, moody_attitude_cut, clean_dialogue_cut",
     )
     parser.add_argument(
         "--aspect-ratio",
@@ -561,6 +575,7 @@ def main(argv: list[str] | None = None) -> int:
             channel_arg=args.channel,
             video_type=args.video_type,
             force=args.force,
+            count=args.count,
         )
     elif args.mode == "bot":
         run_bot(cfg, state, tg)

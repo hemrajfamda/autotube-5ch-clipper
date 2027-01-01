@@ -55,55 +55,54 @@
     },
     "ch2": {
       "id": "ch2",
-      "name": "Indian Movies Clips",
-      "niche": "indian_cinema_scenes",
-      "language": "hi",
+      "name": "Viral Highlights & Stories",
+      "niche": "wishness_viral_highlights",
+      "language": "en",
       "subtitle_language": "en",
-      "style_preset": "cinema_clean_letterbox",
+      "style_preset": "wishness_viral",
       "enabled": true,
       "daily_generate_target": 10,
       "daily_publish_target": 3,
-      "short_min_sec": 28,
-      "short_max_sec": 34,
+      "short_min_sec": 18,
+      "short_max_sec": 52,
       "weekly_long_target_clips": 6,
       "weekly_long_clip_sec": 30,
       "privacy_status": "public",
-      "category_id": "1",
+      "category_id": "24",
       "refresh_token_env": "YT_REFRESH_TOKEN_CH2",
       "sources": {
         "prefer_search": true,
         "channel_urls": [
-          "https://www.youtube.com/@yrf/videos",
-          "https://www.youtube.com/@TSeries/videos",
-          "https://www.youtube.com/@DharmaMovies/videos"
+          "https://www.youtube.com/@MrBeast/videos",
+          "https://www.youtube.com/@MarkRober/videos",
+          "https://www.youtube.com/@BeastReacts/videos"
         ],
         "search_queries": [
-          "Hindi viral movie emotional dialogue scene 3 minutes",
-          "Bollywood best movie scene clip 3 min",
-          "South Indian movie best Hindi dialogue scene 3 minutes",
-          "Indian viral movie climax dialogue scene"
+          "wholesome real life story faith in humanity moment",
+          "MrBeast craziest challenge reaction moment",
+          "emotional rescue reunion viral video highlight",
+          "shocking real life plot twist caught on camera"
         ],
         "bgm_queries": [
-          "trending Hindi emotional cinematic background music no copyright",
-          "Bollywood dramatic sad violin flute BGM instrumental",
-          "Indian cinema lofi emotional instrumental background music"
+          "emotional sad piano cinematic instrumental no copyright",
+          "uplifting inspiring soft piano background music no copyright",
+          "tense dramatic cinematic beat instrumental no copyright"
         ],
-        "min_source_duration_sec": 90,
-        "max_source_duration_sec": 480
+        "min_source_duration_sec": 60,
+        "max_source_duration_sec": 1500
       },
       "hashtags": [
-        "#IndianMovies",
-        "#BollywoodClips",
-        "#SouthMovie",
-        "#Cinema",
-        "#MassScene"
+        "#shorts",
+        "#wholesome",
+        "#viral",
+        "#emotional"
       ],
       "hook_templates": [
-        "Pure Goosebumps Scene: {topic}",
-        "Unmatched Screen Presence: {topic}",
-        "That Dialogue Hit Different: {topic}",
-        "Iconic Entry That Shook Everyone: {topic}",
-        "Best Cinema Moment: {topic}"
+        "Nobody expected this ending ❤️",
+        "He risked it all 🤯",
+        "Wait until the final second 🤯",
+        "Pure heart of gold ❤️‍🩹",
+        "This changed everything forever ❤️"
       ]
     },
     "ch3": {

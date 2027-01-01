@@ -77,7 +77,7 @@
       "id": "ch2_short_03f40b711e",
       "channel_id": "ch2",
       "video_type": "SHORT",
-      "status": "staged",
+      "status": "archived",
       "telegram_file_id": "BAACAgUAAyEGAAMBUJI2lgADC2s3fS6oS5GzONLCq8moFhXP0Sh9AAIRJgACDUjAVZo060cmoFcpPQQ",
       "telegram_message_id": 11,
       "source_video_ids": [
@@ -114,7 +114,7 @@
       "id": "ch2_short_54eb1c5ae7",
       "channel_id": "ch2",
       "video_type": "SHORT",
-      "status": "staged",
+      "status": "archived",
       "telegram_file_id": "BAACAgUAAyEGAAMBUJI2lgADDGs3fXopBLcFO0kjVJJuAAHI-FFDkwACEyYAAg1IwFUa2SCU9Po-dT0E",
       "telegram_message_id": 12,
       "source_video_ids": [
@@ -150,7 +150,7 @@
       "id": "ch2_short_4cad257b23",
       "channel_id": "ch2",
       "video_type": "SHORT",
-      "status": "staged",
+      "status": "archived",
       "telegram_file_id": "BAACAgUAAyEGAAMBUJI2lgADDms3fsbVImAiST-XxETQzDfqE-rNAAIXJgACDUjAVWuJ_3cSC_6WPQQ",
       "telegram_message_id": 14,
       "source_video_ids": [
@@ -187,7 +187,7 @@
       "id": "ch2_short_37878b027e",
       "channel_id": "ch2",
       "video_type": "SHORT",
-      "status": "staged",
+      "status": "archived",
       "telegram_file_id": "BAACAgUAAyEGAAMBUJI2lgADD2s3f6k5tDPM5QYk89M7cDw8MrT7AAIcJgACDUjAVbjAv4kuDI5APQQ",
       "telegram_message_id": 15,
       "source_video_ids": [
@@ -224,7 +224,7 @@
       "id": "ch2_short_bce9e8b6ea",
       "channel_id": "ch2",
       "video_type": "SHORT",
-      "status": "staged",
+      "status": "archived",
       "telegram_file_id": "BAACAgUAAyEGAAMBUJI2lgADEGs3gF4cq0Dlzi-HurCwQPENZahPAAIdJgACDUjAVVZI2yLviOEQPQQ",
       "telegram_message_id": 16,
       "source_video_ids": [
@@ -261,7 +261,7 @@
       "id": "ch2_short_d8ad29f222",
       "channel_id": "ch2",
       "video_type": "SHORT",
-      "status": "staged",
+      "status": "archived",
       "telegram_file_id": "BAACAgUAAyEGAAMBUJI2lgADEms3ht7MQPMOSq-UJIIZgIw1m3KIAAIlJgACDUjAVSj6tlaF2sIIPQQ",
       "telegram_message_id": 18,
       "source_video_ids": [
@@ -298,7 +298,7 @@
       "id": "ch2_short_d1f350dfb1",
       "channel_id": "ch2",
       "video_type": "SHORT",
-      "status": "staged",
+      "status": "archived",
       "telegram_file_id": "BAACAgUAAyEGAAMBUJI2lgADE2s3iD8Cv7D55t7AHvrU8hczetA-AAImJgACDUjAVWTkyXuaMxvlPQQ",
       "telegram_message_id": 19,
       "source_video_ids": [
@@ -335,7 +335,7 @@
       "id": "ch2_short_2c5210521e",
       "channel_id": "ch2",
       "video_type": "SHORT",
-      "status": "staged",
+      "status": "archived",
       "telegram_file_id": "BAACAgUAAyEGAAMBUJI2lgADFGs3iTwsZA-TspdKBR1-lCJlSsHGAAIoJgACDUjAVdnbbnz33SEFPQQ",
       "telegram_message_id": 20,
       "source_video_ids": [
@@ -372,7 +372,7 @@
       "id": "ch2_short_26fe06c170",
       "channel_id": "ch2",
       "video_type": "SHORT",
-      "status": "staged",
+      "status": "archived",
       "telegram_file_id": "BAACAgUAAyEGAAMBUJI2lgADFWs3ierGsjE6oF2jJ2aKmEfPcsyeAAIrJgACDUjAVeZnSvsJMCCBPQQ",
       "telegram_message_id": 21,
       "source_video_ids": [
@@ -409,7 +409,7 @@
       "id": "ch2_short_cf9694cc21",
       "channel_id": "ch2",
       "video_type": "SHORT",
-      "status": "staged",
+      "status": "archived",
       "telegram_file_id": "BAACAgUAAyEGAAMBUJI2lgADGGs32IcdLa3gChZ9wVw2YUtG4iqYAALqJgACDUjAVZH88cuTlhgkPQQ",
       "telegram_message_id": 24,
       "source_video_ids": [
@@ -446,7 +446,7 @@
       "id": "ch2_short_fcef7d32ea",
       "channel_id": "ch2",
       "video_type": "SHORT",
-      "status": "staged",
+      "status": "archived",
       "telegram_file_id": "BAACAgUAAyEGAAMBUJI2lgADGWs32PdkU6C-iTHsfz67ovaBBJCLAALrJgACDUjAVSeWm5CjLHa8PQQ",
       "telegram_message_id": 25,
       "source_video_ids": [
@@ -483,7 +483,7 @@
       "id": "ch2_short_a148e53a98",
       "channel_id": "ch2",
       "video_type": "SHORT",
-      "status": "staged",
+      "status": "archived",
       "telegram_file_id": "BAACAgUAAyEGAAMBUJI2lgADGms32VXSSOyA3n8XPgLjn-uQtKLfAALsJgACDUjAVae5C6QXb6h7PQQ",
       "telegram_message_id": 26,
       "source_video_ids": [
