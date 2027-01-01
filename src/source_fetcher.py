@@ -53,6 +53,13 @@ def _normalize_cookies_to_netscape(raw: str) -> str:
         s = line.strip()
         if not s:
             continue
+        if s.startswith("#HttpOnly_"):
+            if "\t" not in s:
+                parts = s.split(None, 6)
+                if len(parts) == 7:
+                    s = "\t".join(parts)
+            out_lines.append(s)
+            continue
         if s.startswith("#"):
             if "Netscape HTTP Cookie File" in s:
                 has_header = True
@@ -63,6 +70,31 @@ def _normalize_cookies_to_netscape(raw: str) -> str:
             if len(parts) == 7:
                 s = "\t".join(parts)
         out_lines.append(s)
+
+    if any("\t" in ln for ln in out_lines if not ln.startswith("#")):
+        if not has_header:
+            out_lines.insert(0, "# Netscape HTTP Cookie File")
+        return "\n".join(out_lines) + "\n"
+
+    # Fallback: Cookie header string ("Cookie: SID=...; HSID=...;")
+    header = stripped
+    if header.lower().startswith("cookie:"):
+        header = header.split(":", 1)[1].strip()
+    if "=" in header:
+        hdr_lines = ["# Netscape HTTP Cookie File"]
+        for pair in header.replace("\n", ";").split(";"):
+            pair = pair.strip()
+            if not pair or "=" not in pair:
+                continue
+            name, value = pair.split("=", 1)
+            name, value = name.strip(), value.strip()
+            if not name or " " in name:
+                continue
+            secure = "TRUE" if name.startswith(("__Secure-", "__Host-", "SAPISID", "SSID")) else "FALSE"
+            hdr_lines.append(f".youtube.com\tTRUE\t/\t{secure}\t0\t{name}\t{value}")
+        if len(hdr_lines) > 1:
+            return "\n".join(hdr_lines) + "\n"
+
     if not has_header:
         out_lines.insert(0, "# Netscape HTTP Cookie File")
     return "\n".join(out_lines) + "\n"
@@ -81,13 +113,15 @@ def temporary_cookies_file(work_dir: Path) -> Iterator[Optional[Path]]:
     try:
         normalized = _normalize_cookies_to_netscape(cookies_raw)
         cookie_path.write_text(normalized, encoding="utf-8")
+        os.chmod(cookie_path, 0o600)
         # Validate with yt-dlp's own loader before passing to YoutubeDL
         jar = ydl_load_cookies(str(cookie_path), None, None)
         if len(jar) == 0:
             raise ValueError("Parsed 0 valid cookie entries")
+        logger.info("Loaded %d validated YouTube cookie(s) for yt-dlp.", len(jar))
     except Exception as exc:
         logger.warning(
-            "SOURCE_COOKIES_TXT could not be parsed as Netscape/JSON cookies (%s); "
+            "SOURCE_COOKIES_TXT could not be parsed as Netscape/JSON/Header cookies (%s); "
             "continuing without cookies.",
             exc,
         )
