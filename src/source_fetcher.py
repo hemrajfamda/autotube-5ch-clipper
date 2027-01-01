@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import os
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator, Optional
 
 import yt_dlp
+from yt_dlp.cookies import load_cookies as ydl_load_cookies
 
 from src.config import ChannelConfig
 from src.state_manager import StateManager
@@ -16,16 +18,83 @@ from src.utils import get_logger
 logger = get_logger(__name__)
 
 
+def _normalize_cookies_to_netscape(raw: str) -> str:
+    """Convert JSON cookies or space-separated cookies into valid Netscape format."""
+    stripped = raw.strip()
+    if stripped.startswith("[") or stripped.startswith("{"):
+        parsed = json.loads(stripped)
+        if isinstance(parsed, dict):
+            parsed = parsed.get("cookies", [])
+        if isinstance(parsed, list):
+            lines = ["# Netscape HTTP Cookie File"]
+            for c in parsed:
+                if not isinstance(c, dict):
+                    continue
+                domain = str(c.get("domain", "")).strip()
+                name = str(c.get("name", "")).strip()
+                value = str(c.get("value", ""))
+                if not domain or not name:
+                    continue
+                include_sub = "TRUE" if domain.startswith(".") else "FALSE"
+                path = str(c.get("path", "/") or "/")
+                secure = "TRUE" if c.get("secure", False) else "FALSE"
+                exp_raw = c.get("expirationDate") or c.get("expires") or 0
+                try:
+                    exp = str(int(float(exp_raw)))
+                except (TypeError, ValueError):
+                    exp = "0"
+                lines.append(f"{domain}\t{include_sub}\t{path}\t{secure}\t{exp}\t{name}\t{value}")
+            return "\n".join(lines) + "\n"
+
+    # Normalize Netscape text (handle missing header or spaces instead of tabs)
+    out_lines = []
+    has_header = False
+    for line in stripped.splitlines():
+        s = line.strip()
+        if not s:
+            continue
+        if s.startswith("#"):
+            if "Netscape HTTP Cookie File" in s:
+                has_header = True
+            out_lines.append(s)
+            continue
+        if "\t" not in s:
+            parts = s.split(None, 6)
+            if len(parts) == 7:
+                s = "\t".join(parts)
+        out_lines.append(s)
+    if not has_header:
+        out_lines.insert(0, "# Netscape HTTP Cookie File")
+    return "\n".join(out_lines) + "\n"
+
+
 @contextmanager
 def temporary_cookies_file(work_dir: Path) -> Iterator[Optional[Path]]:
-    """Write SOURCE_COOKIES_TXT env var to a temporary file and remove on exit."""
+    """Write SOURCE_COOKIES_TXT env var to a temporary validated Netscape cookie file."""
     cookies_raw = os.getenv("SOURCE_COOKIES_TXT", "").strip()
     if not cookies_raw:
         yield None
         return
 
+    work_dir.mkdir(parents=True, exist_ok=True)
     cookie_path = work_dir / "yt_source_cookies.txt"
-    cookie_path.write_text(cookies_raw + "\n", encoding="utf-8")
+    try:
+        normalized = _normalize_cookies_to_netscape(cookies_raw)
+        cookie_path.write_text(normalized, encoding="utf-8")
+        # Validate with yt-dlp's own loader before passing to YoutubeDL
+        jar = ydl_load_cookies(str(cookie_path), None, None)
+        if len(jar) == 0:
+            raise ValueError("Parsed 0 valid cookie entries")
+    except Exception as exc:
+        logger.warning(
+            "SOURCE_COOKIES_TXT could not be parsed as Netscape/JSON cookies (%s); "
+            "continuing without cookies.",
+            exc,
+        )
+        cookie_path.unlink(missing_ok=True)
+        yield None
+        return
+
     try:
         yield cookie_path
     finally:

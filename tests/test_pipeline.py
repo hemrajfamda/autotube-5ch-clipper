@@ -268,3 +268,33 @@ def test_telegram_commands_and_dry_run_uploader(tmp_path: Path, monkeypatch: pyt
     assert res["youtube_video_id"].startswith("DRYRUN_ch1")
     assert "youtube.com/shorts/" in res["youtube_url"]
 
+
+def test_cookie_normalization_and_fallback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.source_fetcher import temporary_cookies_file
+
+    # 1. Valid Cookie-Editor JSON auto-converts cleanly
+    json_cookies = json.dumps(
+        [
+            {
+                "domain": ".youtube.com",
+                "name": "PREF",
+                "value": "tz=Asia.Kolkata",
+                "path": "/",
+                "expirationDate": 1893456000,
+                "secure": True,
+            }
+        ]
+    )
+    monkeypatch.setenv("SOURCE_COOKIES_TXT", json_cookies)
+    with temporary_cookies_file(tmp_path) as cpath:
+        assert cpath is not None and cpath.exists()
+        content = cpath.read_text(encoding="utf-8")
+        assert "# Netscape HTTP Cookie File" in content
+        assert ".youtube.com\tTRUE\t/\tTRUE" in content
+
+    # 2. Invalid/garbage cookie string safely yields None instead of crashing
+    monkeypatch.setenv("SOURCE_COOKIES_TXT", "not valid cookie data at all")
+    with temporary_cookies_file(tmp_path) as cpath:
+        assert cpath is None
+
+
