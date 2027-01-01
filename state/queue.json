@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at_ist": "2027-01-02T00:30:35+05:30",
+  "updated_at_ist": "2027-01-02T00:32:22+05:30",
   "telegram_pinned_message_id": 28,
   "last_telegram_update_id": 149654221,
   "channels": {
@@ -12,8 +12,8 @@
     },
     "ch2": {
       "paused": false,
-      "published_today_ist": "",
-      "published_today_count": 0,
+      "published_today_ist": "2027-01-02",
+      "published_today_count": 3,
       "last_long_compiled_week": ""
     },
     "ch3": {
@@ -520,7 +520,7 @@
       "id": "ch2_short_64007f9450",
       "channel_id": "ch2",
       "video_type": "SHORT",
-      "status": "staged",
+      "status": "published",
       "telegram_file_id": "BAACAgUAAyEGAAMBUJI2lgADHms39ewxlr_j6EgSTiT31mkhveS5AAILJwACDUjAVYlyYD7tENRBPQQ",
       "telegram_message_id": 30,
       "source_video_ids": [
@@ -545,16 +545,16 @@
       "transcript_excerpt": "In 1997, a family's son was abducted and sold to another household in China. When the police investigation failed, his father refused to give up. For 24 years, he rode his motorcycle across the country, handing out flyers and chasing every lead. His search finally ended when police found a man matching the description, and their reunion was nothing short of incredible. A caution june was reunited ",
       "used_in_long": false,
       "created_at_ist": "2027-01-02T00:22:28+05:30",
-      "published_at_ist": null,
-      "youtube_video_id": null,
-      "youtube_url": null,
+      "published_at_ist": "2027-01-02T00:32:04+05:30",
+      "youtube_video_id": "QUbA75zPX8E",
+      "youtube_url": "https://youtube.com/shorts/QUbA75zPX8E",
       "error": null
     },
     {
       "id": "ch2_short_2c5a496cb4",
       "channel_id": "ch2",
       "video_type": "SHORT",
-      "status": "staged",
+      "status": "published",
       "telegram_file_id": "BAACAgUAAyEGAAMBUJI2lgADH2s39s0bYr0W2yFVT35gcJZF4ewfAAKgJAAC24TBVW-xXYa8Xl0SPQQ",
       "telegram_message_id": 31,
       "source_video_ids": [
@@ -579,16 +579,16 @@
       "transcript_excerpt": "Consider this a warning. What we arranged for you is meant to soften hearts and moisten eyes. From random surprises to wholesome interactions, be ready with your handkerchiefs today. And hit that subscribe button. We need that too. Let's begin. It's a given. If a group of kids randomly asks to play with your puppy, you allow it. Hey, no, what's up? Yeah, man, chill all over. For a senior who lives",
       "used_in_long": false,
       "created_at_ist": "2027-01-02T00:26:13+05:30",
-      "published_at_ist": null,
-      "youtube_video_id": null,
-      "youtube_url": null,
+      "published_at_ist": "2027-01-02T00:32:13+05:30",
+      "youtube_video_id": "oJ88j0UNxiE",
+      "youtube_url": "https://youtube.com/shorts/oJ88j0UNxiE",
       "error": null
     },
     {
       "id": "ch2_short_7e8dc8d20e",
       "channel_id": "ch2",
       "video_type": "SHORT",
-      "status": "staged",
+      "status": "published",
       "telegram_file_id": "BAACAgUAAyEGAAMBUJI2lgADIGs398JaCk5EOzfDRMUCqBeIDOyhAAKhJAAC24TBVfFNdP6BDX5CPQQ",
       "telegram_message_id": 32,
       "source_video_ids": [
@@ -612,9 +612,9 @@
       "transcript_excerpt": "I think I would remember if she told me you were f***ing blind. I am more overwhelmed than a moth at a candlelight vigil. Guys don't want to date a blind girl. Let me ask you a question. Can you still taste food? Oh yeah. Can you listen to good music? Yeah. Okay, then why the f*** wouldn't I want to go hang out with you? Oh thank god. Trickleation. How long here? Right? It smells like tea. So do y",
       "used_in_long": false,
       "created_at_ist": "2027-01-02T00:30:18+05:30",
-      "published_at_ist": null,
-      "youtube_video_id": null,
-      "youtube_url": null,
+      "published_at_ist": "2027-01-02T00:32:22+05:30",
+      "youtube_video_id": "Xax302gohU0",
+      "youtube_url": "https://youtube.com/shorts/Xax302gohU0",
       "error": null
     }
   ]
