@@ -62,26 +62,33 @@
       "enabled": true,
       "daily_generate_target": 10,
       "daily_publish_target": 3,
-      "short_min_sec": 30,
-      "short_max_sec": 55,
+      "short_min_sec": 28,
+      "short_max_sec": 34,
       "weekly_long_target_clips": 6,
       "weekly_long_clip_sec": 30,
       "privacy_status": "public",
       "category_id": "1",
       "refresh_token_env": "YT_REFRESH_TOKEN_CH2",
       "sources": {
+        "prefer_search": true,
         "channel_urls": [
-          "https://www.youtube.com/@GoldminesTelefilms/videos",
-          "https://www.youtube.com/@ShemarooMovies/videos",
-          "https://www.youtube.com/@yrf/videos"
+          "https://www.youtube.com/@yrf/videos",
+          "https://www.youtube.com/@TSeries/videos",
+          "https://www.youtube.com/@DharmaMovies/videos"
         ],
         "search_queries": [
-          "Bollywood blockbuster action dialogue scene HD",
-          "South Indian movie mass entry dialogue Hindi",
-          "Indian cinema emotional climax scene"
+          "Hindi viral movie emotional dialogue scene 3 minutes",
+          "Bollywood best movie scene clip 3 min",
+          "South Indian movie best Hindi dialogue scene 3 minutes",
+          "Indian viral movie climax dialogue scene"
         ],
-        "min_source_duration_sec": 120,
-        "max_source_duration_sec": 2700
+        "bgm_queries": [
+          "trending Hindi emotional cinematic background music no copyright",
+          "Bollywood dramatic sad violin flute BGM instrumental",
+          "Indian cinema lofi emotional instrumental background music"
+        ],
+        "min_source_duration_sec": 90,
+        "max_source_duration_sec": 480
       },
       "hashtags": [
         "#IndianMovies",

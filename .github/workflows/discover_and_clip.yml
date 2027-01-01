@@ -22,6 +22,20 @@ on:
         description: "Optional override clips per channel (blank = config default 10)"
         required: false
         default: ""
+      showcase_styles:
+        description: "Cycle through all 3 editing styles (for previewing/choosing style)"
+        required: false
+        default: false
+        type: boolean
+      whisper_model:
+        description: "Local Whisper model size"
+        required: false
+        default: "base"
+        type: choice
+        options:
+          - tiny
+          - base
+          - small
 
 permissions:
   contents: write
@@ -60,10 +74,10 @@ jobs:
           python-version: "3.12"
           cache: "pip"
 
-      - name: Install system dependencies (FFmpeg + Fonts)
+      - name: Install system dependencies (FFmpeg + Latin/Devanagari Fonts)
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core fonts-liberation
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core fonts-liberation fonts-lohit-deva fonts-samyak-deva
 
       - name: Install Python dependencies
         run: |
@@ -77,17 +91,22 @@ jobs:
           TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
           TELEGRAM_GROUP_ID: ${{ secrets.TELEGRAM_GROUP_ID }}
           SOURCE_COOKIES_TXT: ${{ secrets.SOURCE_COOKIES_TXT }}
-          WHISPER_MODEL: "tiny"
+          WHISPER_MODEL: ${{ inputs.whisper_model || 'base' }}
         run: |
           mkdir -p deltas
           LIMIT_FLAG=""
           if [ -n "${{ inputs.limit }}" ]; then
             LIMIT_FLAG="--limit ${{ inputs.limit }}"
           fi
+          SHOWCASE_FLAG=""
+          if [ "${{ inputs.showcase_styles }}" = "true" ]; then
+            SHOWCASE_FLAG="--showcase-styles"
+          fi
           python -m src.main \
             --mode generate \
             --channel "${{ matrix.channel }}" \
             $LIMIT_FLAG \
+            $SHOWCASE_FLAG \
             --delta-out "deltas/delta_${{ matrix.channel }}.json"
 
       - name: Upload lightweight JSON state delta

@@ -63,12 +63,15 @@ class SourceFetcher:
         sources_cfg = channel.sources or {}
         channel_urls: list[str] = sources_cfg.get("channel_urls", [])
         search_queries: list[str] = sources_cfg.get("search_queries", [])
+        prefer_search: bool = bool(sources_cfg.get("prefer_search", False))
         min_dur = int(sources_cfg.get("min_source_duration_sec", 90))
         max_dur = int(sources_cfg.get("max_source_duration_sec", 2700))
 
-        targets: list[str] = [*channel_urls]
-        for query in search_queries:
-            targets.append(f"ytsearch10:{query}")
+        search_targets = [f"ytsearch10:{query}" for query in search_queries]
+        if prefer_search:
+            targets: list[str] = [*search_targets, *channel_urls]
+        else:
+            targets = [*channel_urls, *search_targets]
 
         seen_ids: set[str] = set()
         candidates: list[dict[str, Any]] = []
@@ -189,3 +192,68 @@ class SourceFetcher:
         except Exception as exc:
             logger.warning("Download failed for %s (%s): %s", vid, candidate["url"], exc)
             return None
+
+    def fetch_background_music(
+        self,
+        channel: ChannelConfig,
+        cookie_file: Optional[Path] = None,
+    ) -> Optional[Path]:
+        """Download a subtle trending instrumental BGM audio track for the channel via yt-dlp."""
+        bgm_queries: list[str] = (channel.sources or {}).get("bgm_queries", [])
+        if not bgm_queries:
+            return None
+
+        bgm_dir = self.work_dir / "bgm"
+        bgm_dir.mkdir(parents=True, exist_ok=True)
+        existing = list(bgm_dir.glob(f"{channel.id}_bgm.*"))
+        if existing:
+            return existing[0]
+
+        flat_opts = self._base_ydl_opts(cookie_file)
+        flat_opts.update({"extract_flat": "in_playlist", "skip_download": True})
+
+        chosen_url: Optional[str] = None
+        chosen_id: Optional[str] = None
+        with yt_dlp.YoutubeDL(flat_opts) as ydl:
+            for q in bgm_queries:
+                try:
+                    info = ydl.extract_info(f"ytsearch5:{q}", download=False)
+                except Exception as exc:
+                    logger.debug("BGM search failed for '%s': %s", q, exc)
+                    continue
+                for entry in (info or {}).get("entries") or []:
+                    if not entry:
+                        continue
+                    dur = entry.get("duration")
+                    if dur is not None and (dur < 40 or dur > 360):
+                        continue
+                    vid = entry.get("id")
+                    if vid:
+                        chosen_id = vid
+                        chosen_url = f"https://www.youtube.com/watch?v={vid}"
+                        break
+                if chosen_url:
+                    break
+
+        if not chosen_url or not chosen_id:
+            return None
+
+        dl_opts = self._base_ydl_opts(cookie_file)
+        dl_opts.update(
+            {
+                "format": "bestaudio[ext=m4a]/bestaudio/best",
+                "outtmpl": str(bgm_dir / f"{channel.id}_bgm.%(ext)s"),
+                "noplaylist": True,
+                "retries": 2,
+            }
+        )
+        try:
+            with yt_dlp.YoutubeDL(dl_opts) as ydl:
+                ydl.download([chosen_url])
+            matches = list(bgm_dir.glob(f"{channel.id}_bgm.*"))
+            if matches:
+                logger.info("[%s] Fetched subtle BGM track (%s) -> %s", channel.id, chosen_id, matches[0].name)
+                return matches[0]
+        except Exception as exc:
+            logger.warning("[%s] BGM download failed (%s); continuing without BGM.", channel.id, exc)
+        return None

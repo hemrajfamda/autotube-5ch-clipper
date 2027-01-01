@@ -38,6 +38,9 @@ def _resolve_target_channels(cfg: SystemConfig, channel_arg: str) -> list[Channe
     return [cfg.get_channel(cid) for cid in ch_ids]
 
 
+SHOWCASE_STYLES = ["dark_focus_hud", "depth_node_hud", "cinema_blur_split"]
+
+
 def run_generate(
     cfg: SystemConfig,
     state: StateManager,
@@ -46,6 +49,7 @@ def run_generate(
     limit_override: int | None,
     delta_out: Path | None,
     skip_transcribe: bool,
+    showcase_styles: bool = False,
 ) -> None:
     work_dir = get_work_dir()
     fetcher = SourceFetcher(state, work_dir)
@@ -70,7 +74,8 @@ def run_generate(
                     )
                     continue
 
-                candidates = fetcher.discover_candidates(ch, cookie_file=cookie_file, max_candidates=6)
+                bgm_path = fetcher.fetch_background_music(ch, cookie_file=cookie_file)
+                candidates = fetcher.discover_candidates(ch, cookie_file=cookie_file, max_candidates=8)
                 generated_for_ch = 0
 
                 for cand in candidates:
@@ -84,7 +89,11 @@ def run_generate(
                     src_id = dl["source_video_id"]
                     src_title = dl["title"]
                     remaining = target_clips - generated_for_ch
-                    clips_wanted = min(remaining, 4)
+                    clips_wanted = (
+                        1
+                        if (showcase_styles and len(candidates) >= target_clips)
+                        else min(remaining, 4)
+                    )
 
                     try:
                         segments = select_highlight_segments(
@@ -96,26 +105,44 @@ def run_generate(
                         )
                         clips_ok = 0
                         for idx, seg in enumerate(segments):
-                            out_clip = work_dir / "outputs" / ch.id / f"{src_id}_clip{idx + 1}.mp4"
+                            if generated_for_ch >= target_clips:
+                                break
+                            active_style = (
+                                SHOWCASE_STYLES[generated_for_ch % len(SHOWCASE_STYLES)]
+                                if showcase_styles
+                                else ch.style_preset
+                            )
+                            out_clip = (
+                                work_dir
+                                / "outputs"
+                                / ch.id
+                                / f"{src_id}_clip{idx + 1}_{active_style}.mp4"
+                            )
                             editor.render_short_clip(
                                 source_video_path=src_path,
                                 segment=seg,
                                 output_path=out_clip,
-                                style_preset=ch.style_preset,
+                                style_preset=active_style,
                                 channel_label=ch.name,
+                                bgm_path=bgm_path,
                             )
                             meta = generate_short_metadata(
                                 channel=ch,
                                 source_title=src_title,
                                 source_video_id=src_id,
                                 transcript_text=seg.transcript_text,
-                                clip_index=idx,
+                                clip_index=generated_for_ch,
+                            )
+                            tg_title = (
+                                f"[STYLE {generated_for_ch + 1}: {active_style}] {meta['title']}"
+                                if showcase_styles
+                                else meta["title"]
                             )
                             file_id, msg_id = tg.stage_video(
                                 video_path=out_clip,
                                 channel_id=ch.id,
                                 video_type="SHORT",
-                                title=meta["title"],
+                                title=tg_title,
                                 source_ids=[src_id],
                             )
                             item = state.enqueue_item(
@@ -128,7 +155,7 @@ def run_generate(
                                 description=meta["description"],
                                 tags=meta["tags"],
                                 duration_sec=seg.duration_sec,
-                                style_preset=ch.style_preset,
+                                style_preset=active_style,
                                 transcript_excerpt=seg.transcript_text,
                                 aspect_ratio="9:16",
                             )
@@ -406,6 +433,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--limit", type=int, default=None, help="Override clips target for --mode generate")
     parser.add_argument("--force", action="store_true", help="Ignore daily cap on --mode publish")
     parser.add_argument("--skip-transcribe", action="store_true", help="Skip Whisper during --mode generate")
+    parser.add_argument(
+        "--showcase-styles",
+        action="store_true",
+        help="Cycle through all 3 editing styles (dark_focus_hud, depth_node_hud, cinema_blur_split)",
+    )
     parser.add_argument("--delta-out", type=Path, default=None, help="Write matrix state delta JSON")
     parser.add_argument(
         "--deltas",
@@ -430,6 +462,7 @@ def main(argv: list[str] | None = None) -> int:
             limit_override=args.limit,
             delta_out=args.delta_out,
             skip_transcribe=args.skip_transcribe,
+            showcase_styles=args.showcase_styles,
         )
     elif args.mode == "compile_long":
         run_compile_long(

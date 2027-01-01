@@ -223,3 +223,29 @@ def find_font_path(bold: bool = True) -> Optional[str]:
                     if not bold:
                         return os.path.join(dirpath, fname)
     return None
+
+
+def find_devanagari_font_path() -> Optional[str]:
+    """Locate an installed Devanagari-capable TrueType/OpenType font for Hindi captions."""
+    candidates = [
+        "/usr/share/fonts/truetype/lohit-devanagari/Lohit-Devanagari.ttf",
+        "/usr/share/fonts/truetype/samyak-fonts/Samyak-Devanagari.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf",
+        "/usr/share/fonts/truetype/Gargi/Gargi.ttf",
+    ]
+    for path in candidates:
+        if os.path.exists(path):
+            return path
+    for root in ("/usr/share/fonts",):
+        if not os.path.isdir(root):
+            continue
+        for dirpath, _, filenames in os.walk(root):
+            for fname in sorted(filenames):
+                low = fname.lower()
+                if low.endswith((".ttf", ".otf")) and any(
+                    k in low for k in ("deva", "hindi", "lohit", "gargi", "nakula", "sarai")
+                ):
+                    return os.path.join(dirpath, fname)
+    return find_font_path(bold=True)
+

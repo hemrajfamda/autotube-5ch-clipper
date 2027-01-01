@@ -173,14 +173,36 @@ def test_video_editor_and_long_compiler_synthetic(tmp_path: Path) -> None:
         energy_score=0.9,
     )
 
+    bgm_wav = tmp_path / "bgm.wav"
+    run_ffmpeg(
+        [
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=220:duration=4",
+            "-c:a",
+            "pcm_s16le",
+            str(bgm_wav),
+        ]
+    )
+
     editor = VideoEditor()
     try:
         out_a = tmp_path / "short_a.mp4"
         out_b = tmp_path / "short_b.mp4"
-        editor.render_short_clip(src_mp4, seg, out_a, style_preset="dark_focus_hud", channel_label="CH1")
-        editor.render_short_clip(src_mp4, seg, out_b, style_preset="depth_node_hud", channel_label="CH2")
+        out_c = tmp_path / "short_c.mp4"
+        editor.render_short_clip(
+            src_mp4, seg, out_a, style_preset="dark_focus_hud", channel_label="CH1", bgm_path=bgm_wav
+        )
+        editor.render_short_clip(
+            src_mp4, seg, out_b, style_preset="depth_node_hud", channel_label="CH2", bgm_path=bgm_wav
+        )
+        editor.render_short_clip(
+            src_mp4, seg, out_c, style_preset="cinema_blur_split", channel_label="CH2", bgm_path=bgm_wav
+        )
         assert out_a.exists() and out_a.stat().st_size > 10_000
         assert out_b.exists() and out_b.stat().st_size > 10_000
+        assert out_c.exists() and out_c.stat().st_size > 10_000
     finally:
         editor.close()
 

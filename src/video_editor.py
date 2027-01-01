@@ -1,18 +1,21 @@
 """100% Local Short-Form Editing Engine (FFmpeg + OpenCV + MediaPipe + faster-whisper).
 
-Supports two selectable HUD/caption presets per channel:
+Supports three selectable HUD/caption presets per channel:
 - Style A (`dark_focus_hud`): 9:16 face-tracked vertical reframe, dark vignette,
   subtle animated dust particles, white "FOCUS" viewfinder tracking box with
   scanline/glow, and two-tier captions (bold red hero line + white supporting line).
 - Style B (`depth_node_hud`): 16:9 clip centered on 9:16 black canvas, thin red
   face/head corner brackets with dashed node lines & live (x, y) coordinates,
   and bold red/white mixed editorial kinetic typography.
+- Style C (`cinema_blur_split`): Blurred atmospheric 9:16 cinema backdrop with sharp
+  centered 3:2 face-tracked frame, warm gold trim, progress bar, and gold/white captions.
 """
 
 from __future__ import annotations
 
 import math
 import os
+import re
 import subprocess
 import wave
 from dataclasses import dataclass
@@ -25,7 +28,13 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from src.config import ChannelConfig
-from src.utils import find_font_path, get_logger, probe_media_info, run_ffmpeg
+from src.utils import (
+    find_devanagari_font_path,
+    find_font_path,
+    get_logger,
+    probe_media_info,
+    run_ffmpeg,
+)
 
 logger = get_logger(__name__)
 
@@ -370,18 +379,33 @@ class FaceHeadTracker:
 class CaptionRenderer:
     """Cached Pillow RGBA caption rasterizer for crisp burned-in typography."""
 
+    _DEVA_RE = re.compile(r"[\u0900-\u097F]")
+
     def __init__(self) -> None:
         bold_font = find_font_path(bold=True)
         reg_font = find_font_path(bold=False) or bold_font
+        deva_font = find_devanagari_font_path() or bold_font
         if bold_font:
-            self.font_hero = ImageFont.truetype(bold_font, 62)
+            self.font_hero = ImageFont.truetype(bold_font, 60)
             self.font_support = ImageFont.truetype(reg_font or bold_font, 40)
             self.font_hud = ImageFont.truetype(bold_font, 24)
         else:
             self.font_hero = ImageFont.load_default()
             self.font_support = ImageFont.load_default()
             self.font_hud = ImageFont.load_default()
+
+        if deva_font:
+            self.font_deva_hero = ImageFont.truetype(deva_font, 56)
+            self.font_deva_support = ImageFont.truetype(deva_font, 40)
+        else:
+            self.font_deva_hero = self.font_hero
+            self.font_deva_support = self.font_support
         self._cache: dict[tuple[str, str, str], np.ndarray] = {}
+
+    def _pick_font(self, text: str, hero: bool) -> Any:
+        if self._DEVA_RE.search(text or ""):
+            return self.font_deva_hero if hero else self.font_deva_support
+        return self.font_hero if hero else self.font_support
 
     def render_caption_patch(
         self, hero: str, support: str, style: str
@@ -417,25 +441,32 @@ class CaptionRenderer:
                 lh = lb[3] - lb[1]
                 x = (patch_w - lw) // 2
                 # Crisp stroke + drop shadow
-                draw.text((x + 3, cur_y + 4), line, font=font, fill=(0, 0, 0, 210))
+                draw.text((x + 3, cur_y + 4), line, font=font, fill=(0, 0, 0, 215))
                 draw.text(
                     (x, cur_y),
                     line,
                     font=font,
                     fill=fill,
                     stroke_width=3,
-                    stroke_fill=(0, 0, 0, 240),
+                    stroke_fill=(0, 0, 0, 245),
                 )
                 cur_y += lh + 10
 
+        f_hero = self._pick_font(hero, hero=True)
+        f_supp = self._pick_font(support, hero=False)
+
         if style == "dark_focus_hud":
             # Hero: bold RED uppercase; Support: smaller crisp WHITE
-            draw_centered_text(hero[:38], 20, self.font_hero, (255, 42, 42, 255))
-            draw_centered_text(support[:52], 120, self.font_support, (245, 245, 245, 255))
+            draw_centered_text(hero[:38], 20, f_hero, (255, 42, 42, 255))
+            draw_centered_text(support[:52], 120, f_supp, (245, 245, 245, 255))
+        elif style == "cinema_blur_split":
+            # Hero: warm cinematic GOLD; Support: clean WHITE
+            draw_centered_text(hero[:38], 20, f_hero, (255, 216, 77, 255))
+            draw_centered_text(support[:52], 120, f_supp, (250, 250, 250, 255))
         else:
             # depth_node_hud: bold RED/WHITE mixed editorial kinetic typography
-            draw_centered_text(hero[:38], 20, self.font_hero, (255, 255, 255, 255))
-            draw_centered_text(support[:52], 120, self.font_support, (255, 48, 48, 255))
+            draw_centered_text(hero[:38], 20, f_hero, (255, 255, 255, 255))
+            draw_centered_text(support[:52], 120, f_supp, (255, 48, 48, 255))
 
         rgba = np.array(img)
         bgra = cv2.cvtColor(rgba, cv2.COLOR_RGBA2BGRA)
@@ -543,8 +574,10 @@ class VideoEditor:
         output_path: Path,
         style_preset: str = "dark_focus_hud",
         channel_label: str = "AUTO",
+        bgm_path: Optional[Path] = None,
+        bgm_volume: float = 0.13,
     ) -> Path:
-        """Cut, reframe, track face/head, render HUD & captions, and mux normalized audio."""
+        """Cut, reframe, track face/head, render HUD & captions, and mux normalized audio (+ optional BGM)."""
         output_path.parent.mkdir(parents=True, exist_ok=True)
         temp_segment = output_path.with_name(f"{output_path.stem}_raw_seg.mp4")
         temp_video_only = output_path.with_name(f"{output_path.stem}_hud.mp4")
@@ -583,6 +616,7 @@ class VideoEditor:
         src_w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
         src_h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
         fps = float(cap.get(cv2.CAP_PROP_FPS) or OUT_FPS)
+        total_frames = max(1, int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or (segment.duration_sec * fps)))
 
         # Open FFmpeg rawvideo stdin pipe for crisp H.264 output
         ffmpeg_cmd = [
@@ -658,6 +692,12 @@ class VideoEditor:
                         frame, src_w, src_h, smooth_face, frame_idx, channel_label
                     )
                     caption_y = 1360
+                elif style_preset == "cinema_blur_split":
+                    progress = min(1.0, frame_idx / float(total_frames))
+                    canvas = self._render_style_c_frame(
+                        frame, src_w, src_h, smooth_cx, progress, channel_label
+                    )
+                    caption_y = 1350
                 else:
                     canvas = self._render_style_a_frame(
                         frame,
@@ -698,9 +738,46 @@ class VideoEditor:
             if writer_proc.poll() is None:
                 writer_proc.kill()
 
-        # 2. Mux video + loudness-normalized audio from temp_segment
+        # 2. Mux video + loudness-normalized audio (+ subtle trending BGM if provided)
         seg_info = probe_media_info(temp_segment)
-        if seg_info["has_audio"]:
+        has_bgm = bgm_path is not None and bgm_path.exists()
+
+        if seg_info["has_audio"] and has_bgm:
+            run_ffmpeg(
+                [
+                    "-i",
+                    str(temp_video_only),
+                    "-i",
+                    str(temp_segment),
+                    "-stream_loop",
+                    "-1",
+                    "-i",
+                    str(bgm_path),
+                    "-filter_complex",
+                    (
+                        "[1:a]aresample=48000,aformat=channel_layouts=stereo[voice];"
+                        "[2:a]aresample=48000,aformat=channel_layouts=stereo,"
+                        f"highpass=f=120,lowpass=f=5500,volume={bgm_volume:.2f}[bgm];"
+                        "[voice][bgm]amix=inputs=2:duration=first:normalize=0,"
+                        "loudnorm=I=-14:TP=-1.5:LRA=11[aout]"
+                    ),
+                    "-map",
+                    "0:v:0",
+                    "-map",
+                    "[aout]",
+                    "-c:v",
+                    "copy",
+                    "-c:a",
+                    "aac",
+                    "-b:a",
+                    "192k",
+                    "-shortest",
+                    "-movflags",
+                    "+faststart",
+                    str(output_path),
+                ]
+            )
+        elif seg_info["has_audio"]:
             run_ffmpeg(
                 [
                     "-i",
@@ -934,4 +1011,94 @@ class VideoEditor:
             1,
             cv2.LINE_AA,
         )
+        return canvas
+
+    def _render_style_c_frame(
+        self,
+        frame: np.ndarray,
+        src_w: int,
+        src_h: int,
+        smooth_cx: float,
+        progress: float,
+        channel_label: str,
+    ) -> np.ndarray:
+        """Style C (cinema_blur_split): Blurred atmospheric backdrop + sharp 3:2 gold-framed cinema window."""
+        # 1. Atmospheric dark blurred 9:16 backdrop (downscale -> blur -> upscale for speed)
+        small_bg = cv2.resize(frame, (270, 480), interpolation=cv2.INTER_AREA)
+        blurred_bg = cv2.GaussianBlur(small_bg, (31, 31), 0)
+        canvas = cv2.resize(blurred_bg, (OUT_W, OUT_H), interpolation=cv2.INTER_LINEAR)
+        canvas = cv2.convertScaleAbs(canvas, alpha=0.38, beta=-12)
+
+        # 2. Sharp centered 3:2 cinema window (1000x666) tracked horizontally to active face
+        win_w, win_h = 1000, 666
+        target_ratio = win_w / float(win_h)
+        crop_h = src_h
+        crop_w = int(round(crop_h * target_ratio))
+        if crop_w > src_w:
+            crop_w = src_w
+            crop_h = int(round(crop_w / target_ratio))
+
+        x1 = int(round(smooth_cx - crop_w / 2.0))
+        x1 = max(0, min(src_w - crop_w, x1))
+        y1 = max(0, (src_h - crop_h) // 2)
+
+        cropped = frame[y1 : y1 + crop_h, x1 : x1 + crop_w]
+        sharp_win = cv2.resize(cropped, (win_w, win_h), interpolation=cv2.INTER_LINEAR)
+        # Warm cinema contrast grade
+        sharp_win = cv2.convertScaleAbs(sharp_win, alpha=1.07, beta=-4)
+
+        x_off = (OUT_W - win_w) // 2  # 40
+        y_off = 550
+
+        # Drop shadow + warm gold frame border
+        cv2.rectangle(
+            canvas,
+            (x_off + 8, y_off + 10),
+            (x_off + win_w + 8, y_off + win_h + 10),
+            (8, 8, 10),
+            -1,
+        )
+        canvas[y_off : y_off + win_h, x_off : x_off + win_w] = sharp_win
+        gold = (77, 200, 255)  # BGR warm gold
+        cv2.rectangle(
+            canvas,
+            (x_off - 2, y_off - 2),
+            (x_off + win_w + 2, y_off + win_h + 2),
+            gold,
+            2,
+            cv2.LINE_AA,
+        )
+
+        # Top editorial cinema pill header
+        cv2.rectangle(canvas, (x_off, y_off - 64), (x_off + 470, y_off - 16), (18, 18, 24), -1)
+        cv2.rectangle(canvas, (x_off, y_off - 64), (x_off + 8, y_off - 16), gold, -1)
+        cv2.putText(
+            canvas,
+            f"CINEMA // {channel_label.upper()[:18]}",
+            (x_off + 22, y_off - 31),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.72,
+            (255, 255, 255),
+            2,
+            cv2.LINE_AA,
+        )
+
+        # Subtle gold timeline progress bar along bottom edge of cinema window
+        bar_w = int(win_w * max(0.0, min(1.0, progress)))
+        cv2.rectangle(
+            canvas,
+            (x_off, y_off + win_h - 5),
+            (x_off + win_w, y_off + win_h),
+            (45, 45, 52),
+            -1,
+        )
+        if bar_w > 0:
+            cv2.rectangle(
+                canvas,
+                (x_off, y_off + win_h - 5),
+                (x_off + bar_w, y_off + win_h),
+                gold,
+                -1,
+            )
+
         return canvas
