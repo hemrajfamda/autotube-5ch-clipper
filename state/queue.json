@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at_ist": "2027-01-01T16:42:24+05:30",
+  "updated_at_ist": "2027-01-01T17:11:01+05:30",
   "telegram_pinned_message_id": 8,
   "last_telegram_update_id": 0,
   "channels": {
@@ -40,7 +40,7 @@
       "id": "ch2_short_d27cb118a0",
       "channel_id": "ch2",
       "video_type": "SHORT",
-      "status": "staged",
+      "status": "failed",
       "telegram_file_id": "BAACAgUAAyEGAAMBUJI2lgADCms3fOsKtHa0VX3tER5VgGcVK70IAAIPJgACDUjAVZsDYMVCtuE-PQQ",
       "telegram_message_id": 10,
       "source_video_ids": [
@@ -71,7 +71,7 @@
       "published_at_ist": null,
       "youtube_video_id": null,
       "youtube_url": null,
-      "error": null
+      "error": "YT_CLIENT_ID and YT_CLIENT_SECRET must be set."
     },
     {
       "id": "ch2_short_03f40b711e",
