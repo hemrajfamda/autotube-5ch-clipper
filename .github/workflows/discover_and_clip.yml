@@ -23,10 +23,30 @@ on:
         required: false
         default: ""
       showcase_styles:
-        description: "Cycle through all 3 editing styles (for previewing/choosing style)"
+        description: "Cycle through HUD styles (legacy)"
         required: false
         default: false
         type: boolean
+      preset_group:
+        description: "Preset group or single preset (cinematic_5, hud_3, neon_two_tier, warm_serif_glow, recap_bold_caps, moody_attitude_cut, clean_dialogue_cut)"
+        required: false
+        default: ""
+      aspect_ratio:
+        description: "Output framing aspect ratio"
+        required: false
+        default: "9:16"
+        type: choice
+        options:
+          - "9:16"
+          - "4:5"
+      fps:
+        description: "Output frame rate"
+        required: false
+        default: "30"
+        type: choice
+        options:
+          - "30"
+          - "60"
       whisper_model:
         description: "Local Whisper model size"
         required: false
@@ -79,10 +99,22 @@ jobs:
         with:
           deno-version: v2.x
 
-      - name: Install system dependencies (FFmpeg + Latin/Devanagari Fonts)
+      - name: Install system dependencies (FFmpeg + Editorial & Devanagari Fonts)
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core fonts-liberation fonts-lohit-deva fonts-samyak-deva
+          sudo apt-get install -y -qq ffmpeg fontconfig fonts-dejavu-core fonts-liberation fonts-lohit-deva fonts-samyak-deva
+          sudo mkdir -p /usr/local/share/fonts/editorial
+          curl -fsSL "https://github.com/google/fonts/raw/main/ofl/anton/Anton-Regular.ttf" \
+            -o /tmp/Anton.ttf && sudo mv /tmp/Anton.ttf /usr/local/share/fonts/editorial/ || true
+          curl -fsSL "https://github.com/google/fonts/raw/main/ofl/playfairdisplay/PlayfairDisplay-Italic%5Bwght%5D.ttf" \
+            -o /tmp/PlayfairDisplay-Italic.ttf && sudo mv /tmp/PlayfairDisplay-Italic.ttf /usr/local/share/fonts/editorial/ || true
+          curl -fsSL "https://raw.githubusercontent.com/JulietaUla/Montserrat/master/fonts/ttf/Montserrat-BoldItalic.ttf" \
+            -o /tmp/Montserrat-BoldItalic.ttf && sudo mv /tmp/Montserrat-BoldItalic.ttf /usr/local/share/fonts/editorial/ || true
+          curl -fsSL "https://raw.githubusercontent.com/JulietaUla/Montserrat/master/fonts/ttf/Montserrat-ExtraBold.ttf" \
+            -o /tmp/Montserrat-ExtraBold.ttf && sudo mv /tmp/Montserrat-ExtraBold.ttf /usr/local/share/fonts/editorial/ || true
+          curl -fsSL "https://github.com/google/fonts/raw/main/ofl/archivoblack/ArchivoBlack-Regular.ttf" \
+            -o /tmp/ArchivoBlack.ttf && sudo mv /tmp/ArchivoBlack.ttf /usr/local/share/fonts/editorial/ || true
+          sudo fc-cache -fv | tail -n 5
 
       - name: Install Python dependencies
         run: |
@@ -108,11 +140,18 @@ jobs:
           if [ "${{ inputs.showcase_styles }}" = "true" ]; then
             SHOWCASE_FLAG="--showcase-styles"
           fi
+          PRESET_FLAG=""
+          if [ -n "${{ inputs.preset_group }}" ]; then
+            PRESET_FLAG="--preset-group ${{ inputs.preset_group }}"
+          fi
           python -m src.main \
             --mode generate \
             --channel "${{ matrix.channel }}" \
             $LIMIT_FLAG \
             $SHOWCASE_FLAG \
+            $PRESET_FLAG \
+            --aspect-ratio "${{ inputs.aspect_ratio || '9:16' }}" \
+            --fps "${{ inputs.fps || '30' }}" \
             --delta-out "deltas/delta_${{ matrix.channel }}.json"
 
       - name: Upload lightweight JSON state delta

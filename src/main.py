@@ -31,6 +31,13 @@ def _resolve_target_channels(cfg: SystemConfig, channel_arg: str) -> list[Channe
 
 
 SHOWCASE_STYLES = ["dark_focus_hud", "depth_node_hud", "cinema_blur_split"]
+CINEMATIC_5_PRESETS = [
+    "neon_two_tier",
+    "warm_serif_glow",
+    "recap_bold_caps",
+    "moody_attitude_cut",
+    "clean_dialogue_cut",
+]
 
 
 def run_generate(
@@ -42,6 +49,9 @@ def run_generate(
     delta_out: Path | None,
     skip_transcribe: bool,
     showcase_styles: bool = False,
+    preset_group: str = "",
+    aspect_ratio: str = "9:16",
+    fps_target: int = 30,
 ) -> None:
     from src.metadata_generator import generate_short_metadata
     from src.source_fetcher import SourceFetcher, temporary_cookies_file
@@ -52,6 +62,15 @@ def run_generate(
     editor = VideoEditor()
     new_items: list[dict[str, Any]] = []
     new_sources: list[dict[str, Any]] = []
+
+    preset_cycle: list[str] | None = None
+    pg = (preset_group or "").strip().lower()
+    if pg == "cinematic_5":
+        preset_cycle = list(CINEMATIC_5_PRESETS)
+    elif pg == "hud_3" or showcase_styles:
+        preset_cycle = list(SHOWCASE_STYLES)
+    elif pg:
+        preset_cycle = [pg]
 
     try:
         with temporary_cookies_file(work_dir) as cookie_file:
@@ -71,7 +90,7 @@ def run_generate(
                     continue
 
                 bgm_path = fetcher.fetch_background_music(ch, cookie_file=cookie_file)
-                candidates = fetcher.discover_candidates(ch, cookie_file=cookie_file, max_candidates=8)
+                candidates = fetcher.discover_candidates(ch, cookie_file=cookie_file, max_candidates=10)
                 generated_for_ch = 0
 
                 for cand in candidates:
@@ -87,7 +106,7 @@ def run_generate(
                     remaining = target_clips - generated_for_ch
                     clips_wanted = (
                         1
-                        if (showcase_styles and len(candidates) >= target_clips)
+                        if (preset_cycle is not None and len(candidates) >= target_clips)
                         else min(remaining, 4)
                     )
 
@@ -104,8 +123,8 @@ def run_generate(
                             if generated_for_ch >= target_clips:
                                 break
                             active_style = (
-                                SHOWCASE_STYLES[generated_for_ch % len(SHOWCASE_STYLES)]
-                                if showcase_styles
+                                preset_cycle[generated_for_ch % len(preset_cycle)]
+                                if preset_cycle is not None
                                 else ch.style_preset
                             )
                             out_clip = (
@@ -121,6 +140,8 @@ def run_generate(
                                 style_preset=active_style,
                                 channel_label=ch.name,
                                 bgm_path=bgm_path,
+                                aspect_ratio=aspect_ratio,
+                                fps_target=fps_target,
                             )
                             meta = generate_short_metadata(
                                 channel=ch,
@@ -130,8 +151,8 @@ def run_generate(
                                 clip_index=generated_for_ch,
                             )
                             tg_title = (
-                                f"[STYLE {generated_for_ch + 1}: {active_style}] {meta['title']}"
-                                if showcase_styles
+                                f"[PRESET {generated_for_ch + 1}: {active_style}] {meta['title']}"
+                                if preset_cycle is not None
                                 else meta["title"]
                             )
                             file_id, msg_id = tg.stage_video(
@@ -153,7 +174,7 @@ def run_generate(
                                 duration_sec=seg.duration_sec,
                                 style_preset=active_style,
                                 transcript_excerpt=seg.transcript_text,
-                                aspect_ratio="9:16",
+                                aspect_ratio=aspect_ratio,
                             )
                             new_items.append(item)
                             generated_for_ch += 1
@@ -447,7 +468,25 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--showcase-styles",
         action="store_true",
-        help="Cycle through all 3 editing styles (dark_focus_hud, depth_node_hud, cinema_blur_split)",
+        help="Cycle through all 3 HUD styles (dark_focus_hud, depth_node_hud, cinema_blur_split)",
+    )
+    parser.add_argument(
+        "--preset-group",
+        default="",
+        help="Preset group or single preset: cinematic_5, hud_3, neon_two_tier, warm_serif_glow, recap_bold_caps, moody_attitude_cut, clean_dialogue_cut",
+    )
+    parser.add_argument(
+        "--aspect-ratio",
+        default="9:16",
+        choices=["9:16", "4:5"],
+        help="Output vertical framing aspect ratio (9:16 or 4:5)",
+    )
+    parser.add_argument(
+        "--fps",
+        type=int,
+        default=30,
+        choices=[30, 60],
+        help="Output video frame rate (30 or 60)",
     )
     parser.add_argument("--delta-out", type=Path, default=None, help="Write matrix state delta JSON")
     parser.add_argument(
@@ -474,6 +513,9 @@ def main(argv: list[str] | None = None) -> int:
             delta_out=args.delta_out,
             skip_transcribe=args.skip_transcribe,
             showcase_styles=args.showcase_styles,
+            preset_group=args.preset_group,
+            aspect_ratio=args.aspect_ratio,
+            fps_target=args.fps,
         )
     elif args.mode == "compile_long":
         run_compile_long(

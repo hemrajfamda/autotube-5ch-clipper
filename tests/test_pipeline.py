@@ -298,3 +298,105 @@ def test_cookie_normalization_and_fallback(tmp_path: Path, monkeypatch: pytest.M
         assert cpath is None
 
 
+def test_cinematic_5_presets_and_aspect_ratios(tmp_path: Path) -> None:
+    import subprocess
+    from src.main import CINEMATIC_5_PRESETS
+    from src.utils import run_ffmpeg
+    from src.video_editor import CaptionChunk, HighlightSegment, VideoEditor
+
+    assert list(CINEMATIC_5_PRESETS) == [
+        "neon_two_tier",
+        "warm_serif_glow",
+        "recap_bold_caps",
+        "moody_attitude_cut",
+        "clean_dialogue_cut",
+    ]
+
+    src_mp4 = tmp_path / "cinematic_src.mp4"
+    # 3.5s synthetic clip with speech-like tone + middle silent gap to test pause trimming
+    run_ffmpeg(
+        [
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=1280x720:rate=30:duration=3.5",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=1.2",
+            "-f",
+            "lavfi",
+            "-i",
+            "anullsrc=r=48000:cl=stereo:d=1.1",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=520:duration=1.2",
+            "-filter_complex",
+            "[1:a][2:a][3:a]concat=n=3:v=0:a=1[aout]",
+            "-map",
+            "0:v:0",
+            "-map",
+            "[aout]",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            str(src_mp4),
+        ]
+    )
+
+    seg = HighlightSegment(
+        start_sec=0.0,
+        end_sec=3.5,
+        duration_sec=3.5,
+        transcript_text="Never back down when the storm hits harder",
+        captions=[
+            CaptionChunk(0.1, 1.15, "NEVER BACK DOWN", "when everything falls"),
+            CaptionChunk(2.35, 3.4, "THE STORM HITS", "stand your ground"),
+        ],
+        energy_score=0.95,
+    )
+
+    def _probe_dims(path: Path) -> tuple[int, int]:
+        out = subprocess.check_output(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "stream=width,height",
+                "-of",
+                "csv=p=0:s=x",
+                str(path),
+            ],
+            text=True,
+        ).strip()
+        w_s, h_s = out.split("x")
+        return int(w_s), int(h_s)
+
+    editor = VideoEditor()
+    try:
+        for idx, preset in enumerate(CINEMATIC_5_PRESETS):
+            ratio = "4:5" if idx == 0 else "9:16"
+            out_path = tmp_path / f"cinematic_{preset}.mp4"
+            editor.render_short_clip(
+                source_video_path=src_mp4,
+                segment=seg,
+                output_path=out_path,
+                style_preset=preset,
+                channel_label="CH2",
+                aspect_ratio=ratio,
+                fps_target=30,
+                trim_pauses=True,
+                watermark_text="@IndianMoviesClips",
+            )
+            assert out_path.exists() and out_path.stat().st_size > 10_000
+            expected = (1080, 1350) if ratio == "4:5" else (1080, 1920)
+            assert _probe_dims(out_path) == expected
+    finally:
+        editor.close()

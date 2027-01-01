@@ -1,14 +1,21 @@
-"""100% Local Short-Form Editing Engine (FFmpeg + OpenCV + MediaPipe + faster-whisper).
+"""100% Local Cinematic Short-Form Editing Engine (FFmpeg + MediaPipe/OpenCV + faster-whisper).
 
-Supports three selectable HUD/caption presets per channel:
-- Style A (`dark_focus_hud`): 9:16 face-tracked vertical reframe, dark vignette,
-  subtle animated dust particles, white "FOCUS" viewfinder tracking box with
-  scanline/glow, and two-tier captions (bold red hero line + white supporting line).
-- Style B (`depth_node_hud`): 16:9 clip centered on 9:16 black canvas, thin red
-  face/head corner brackets with dashed node lines & live (x, y) coordinates,
-  and bold red/white mixed editorial kinetic typography.
-- Style C (`cinema_blur_split`): Blurred atmospheric 9:16 cinema backdrop with sharp
-  centered 3:2 face-tracked frame, warm gold trim, progress bar, and gold/white captions.
+Supports 4:5 (1080x1350) and 9:16 (1080x1920) vertical cinematic framing, cut-aware
+MediaPipe face-centered tracking, aggressive pause trimming, subtle 1.00x->1.06x zoom-ins,
+cinematic color grading, unsharp masking (unsharp=5:5:0.7), -16 LUFS 48kHz stereo audio,
+and 8 selectable presets (5 flagship cinematic presets + 3 HUD presets):
+- Preset A (`neon_two_tier`): Lower-middle two-tier captions (bold condensed uppercase
+  with rotating Hot Pink #FF2E93 / Cyan #00E5FF / Neon Green #39FF14 outer glow +
+  smaller white italic supporting line).
+- Preset B (`warm_serif_glow`): Warm golden bokeh/moody grade + Playfair Display Italic
+  white serif captions with soft Gaussian white outer glow.
+- Preset C (`recap_bold_caps`): Fast 2-3s story cuts + clean white bold uppercase
+  center captions with dark drop shadow.
+- Preset D (`moody_attitude_cut`): Dark-teal shadow + warm skin highlight grade,
+  beat-synced cuts, minimal corner watermark (no cluttered subtitles).
+- Preset E (`clean_dialogue_cut`): Rapid shot-reverse-shot dialogue tracking, warm
+  natural tones, tiny bottom-center italic channel watermark.
+- Plus HUD presets: `dark_focus_hud`, `depth_node_hud`, `cinema_blur_split`.
 """
 
 from __future__ import annotations
@@ -25,11 +32,12 @@ from typing import Any, Optional
 
 import cv2
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from src.config import ChannelConfig
 from src.utils import (
     find_devanagari_font_path,
+    find_editorial_font,
     find_font_path,
     get_logger,
     probe_media_info,
@@ -41,6 +49,24 @@ logger = get_logger(__name__)
 OUT_W = 1080
 OUT_H = 1920
 OUT_FPS = 30
+OUT_DIMS: dict[str, tuple[int, int]] = {
+    "9:16": (1080, 1920),
+    "4:5": (1080, 1350),
+}
+
+NEON_GLOW_PALETTE = (
+    (255, 46, 147),   # Hot Pink #FF2E93
+    (0, 229, 255),    # Cyan #00E5FF
+    (57, 255, 20),    # Neon Green #39FF14
+)
+
+CINEMATIC_PRESETS = (
+    "neon_two_tier",
+    "warm_serif_glow",
+    "recap_bold_caps",
+    "moody_attitude_cut",
+    "clean_dialogue_cut",
+)
 
 
 @dataclass
@@ -62,7 +88,7 @@ class HighlightSegment:
 
 
 # ----------------------------------------------------------------------
-# Local Whisper Transcription (Cached Model)
+# Local Whisper Transcription (Cached Model, Wave->NumPy PyAV Bypass)
 # ----------------------------------------------------------------------
 @lru_cache(maxsize=2)
 def _get_whisper_model(model_size: str) -> Any:
@@ -157,6 +183,34 @@ def compute_rms_per_second(wav_path: Path) -> np.ndarray:
     return rms
 
 
+def _detect_beat_times(wav_path: Path, min_gap_sec: float = 1.6) -> list[float]:
+    """Detect local RMS energy peaks (beat/impact moments) from a 16kHz WAV."""
+    try:
+        with wave.open(str(wav_path), "rb") as wf:
+            rate = wf.getframerate()
+            raw = wf.readframes(wf.getnframes())
+    except Exception:
+        return []
+    samples = np.frombuffer(raw, dtype=np.int16).astype(np.float32)
+    if samples.size == 0 or rate <= 0:
+        return []
+    hop = max(1, rate // 10)  # 100ms bins
+    n_bins = samples.size // hop
+    if n_bins < 4:
+        return []
+    binned = np.sqrt(np.mean(samples[: n_bins * hop].reshape(n_bins, hop) ** 2, axis=1))
+    thresh = float(np.percentile(binned, 72))
+    beats: list[float] = []
+    last_t = -min_gap_sec
+    for idx in range(1, n_bins - 1):
+        if binned[idx] >= thresh and binned[idx] > binned[idx - 1] and binned[idx] >= binned[idx + 1]:
+            t_sec = idx * 0.1
+            if t_sec - last_t >= min_gap_sec:
+                beats.append(t_sec)
+                last_t = t_sec
+    return beats
+
+
 def _build_caption_chunks(
     whisper_segments: list[dict[str, Any]],
     win_start: float,
@@ -175,7 +229,6 @@ def _build_caption_chunks(
         full_texts.append(text)
         words = seg.get("words") or []
         if words:
-            # Group into crisp 3-5 word chunks
             group: list[dict[str, Any]] = []
             for w in words:
                 if w["end"] <= win_start or w["start"] >= win_end:
@@ -216,10 +269,10 @@ def select_highlight_segments(
     max_clips: int = 5,
     skip_transcribe: bool = False,
 ) -> list[HighlightSegment]:
-    """Identify top non-overlapping 30-55s high-energy/dialogue segments."""
+    """Identify top non-overlapping high-energy/dialogue segments."""
     info = probe_media_info(video_path)
     total_dur = float(info["duration"])
-    target_len = float(min(channel.short_max_sec, max(channel.short_min_sec, 42)))
+    target_len = float(min(channel.short_max_sec, max(channel.short_min_sec, 34)))
 
     if total_dur < channel.short_min_sec:
         logger.warning("Source video %.1fs shorter than min_sec %d.", total_dur, channel.short_min_sec)
@@ -243,7 +296,6 @@ def select_highlight_segments(
     win_len = int(min(target_len, total_dur))
     step = max(5, win_len // 3)
 
-    # Precompute speech density per second
     speech_density = np.zeros(max(1, n_secs + 1), dtype=np.float32)
     for seg in whisper_segments:
         s_idx = max(0, int(seg["start"]))
@@ -251,7 +303,6 @@ def select_highlight_segments(
         speech_density[s_idx:e_idx] = 1.0
 
     scored_windows: list[tuple[float, float, float]] = []
-    # Skip first 5s intro where possible if video is long enough
     start_offset = 5 if total_dur > win_len + 15 else 0
     for s in range(start_offset, max(start_offset + 1, n_secs - win_len + 1), step):
         e = min(total_dur, float(s + win_len))
@@ -268,7 +319,6 @@ def select_highlight_segments(
     for score, s, e in scored_windows:
         if len(selected) >= max_clips:
             break
-        # Avoid overlapping with already picked segments
         overlaps = any(not (e <= ex.start_sec + 3.0 or s >= ex.end_sec - 3.0) for ex in selected)
         if overlaps:
             continue
@@ -298,7 +348,7 @@ def select_highlight_segments(
 # Resilient Face / Head Tracker (MediaPipe + OpenCV Haar Fallback)
 # ----------------------------------------------------------------------
 class FaceHeadTracker:
-    """Smooth face/head tracker using MediaPipe FaceDetection with OpenCV Haar fallback."""
+    """Cut-aware smooth face/head tracker using MediaPipe FaceDetection with OpenCV Haar fallback."""
 
     def __init__(self) -> None:
         self._mp_detector = None
@@ -380,104 +430,283 @@ class FaceHeadTracker:
 
 
 # ----------------------------------------------------------------------
-# Visual Overlay & Typography Renderers
+# Cinematic Color Grading & Radial Vignette
+# ----------------------------------------------------------------------
+def _build_contrast_lut(black_lift: float = 0.0, contrast: float = 1.15) -> np.ndarray:
+    """Build S-curve uint8 lookup table for deeper blacks and punchier highlights."""
+    x = np.linspace(0.0, 1.0, 256, dtype=np.float32)
+    centered = np.clip((x - 0.5) * contrast + 0.5, 0.0, 1.0)
+    # Subtle S-curve compression in shadows & highlights
+    s_curve = centered * centered * (3.0 - 2.0 * centered)
+    out = np.clip((0.55 * s_curve + 0.45 * centered) * 255.0 + black_lift, 0.0, 255.0)
+    return out.astype(np.uint8)
+
+
+_LUT_CINEMATIC = _build_contrast_lut(black_lift=-4.0, contrast=1.16)
+_LUT_MOODY = _build_contrast_lut(black_lift=-8.0, contrast=1.24)
+_LUT_NATURAL = _build_contrast_lut(black_lift=-2.0, contrast=1.08)
+
+
+def _create_vignette_mask(w: int, h: int, strength: float = 0.65) -> np.ndarray:
+    """Precompute radial vignette multiplier (h, w, 1) float32."""
+    xs = np.linspace(-1.0, 1.0, w, dtype=np.float32)
+    ys = np.linspace(-1.0, 1.0, h, dtype=np.float32)
+    xv, yv = np.meshgrid(xs, ys)
+    dist = np.sqrt(xv ** 2 + yv ** 2)
+    mask = 1.0 - strength * np.clip((dist - 0.35) / 1.05, 0.0, 1.0) ** 1.6
+    return mask[:, :, None]
+
+
+def _apply_cinematic_grade(
+    frame_bgr: np.ndarray,
+    preset: str,
+    vignette: np.ndarray,
+) -> np.ndarray:
+    """Apply cinematic color grade: deeper blacks, warm highlights, +saturation, vignette."""
+    if preset == "moody_attitude_cut":
+        graded = cv2.LUT(frame_bgr, _LUT_MOODY)
+        hsv = cv2.cvtColor(graded, cv2.COLOR_BGR2HSV).astype(np.float32)
+        hsv[:, :, 1] = np.clip(hsv[:, :, 1] * 1.11, 0, 255)
+        graded = cv2.cvtColor(hsv.astype(np.uint8), cv2.COLOR_HSV2BGR).astype(np.float32)
+        # Dark-teal shadows + warm skin highlights (BGR order)
+        lum = np.mean(graded, axis=2, keepdims=True)
+        shadow_w = np.clip((115.0 - lum) / 115.0, 0.0, 1.0)
+        hi_w = np.clip((lum - 130.0) / 125.0, 0.0, 1.0)
+        graded[:, :, 0] += shadow_w[:, :, 0] * 14.0 - hi_w[:, :, 0] * 10.0  # B
+        graded[:, :, 1] += shadow_w[:, :, 0] * 7.0 + hi_w[:, :, 0] * 4.0    # G
+        graded[:, :, 2] += -shadow_w[:, :, 0] * 9.0 + hi_w[:, :, 0] * 13.0  # R
+        graded *= vignette
+        return np.clip(graded, 0, 255).astype(np.uint8)
+
+    if preset == "clean_dialogue_cut":
+        graded = cv2.LUT(frame_bgr, _LUT_NATURAL)
+        hsv = cv2.cvtColor(graded, cv2.COLOR_BGR2HSV).astype(np.float32)
+        hsv[:, :, 1] = np.clip(hsv[:, :, 1] * 1.10, 0, 255)
+        graded = cv2.cvtColor(hsv.astype(np.uint8), cv2.COLOR_HSV2BGR).astype(np.float32)
+        # Warm natural skin tones
+        graded[:, :, 0] -= 4.0
+        graded[:, :, 2] += 6.0
+        graded *= vignette
+        return np.clip(graded, 0, 255).astype(np.uint8)
+
+    # neon_two_tier, warm_serif_glow, recap_bold_caps
+    graded = cv2.LUT(frame_bgr, _LUT_CINEMATIC)
+    hsv = cv2.cvtColor(graded, cv2.COLOR_BGR2HSV).astype(np.float32)
+    sat_boost = 1.14 if preset == "warm_serif_glow" else 1.12
+    hsv[:, :, 1] = np.clip(hsv[:, :, 1] * sat_boost, 0, 255)
+    graded = cv2.cvtColor(hsv.astype(np.uint8), cv2.COLOR_HSV2BGR).astype(np.float32)
+    lum = np.mean(graded, axis=2, keepdims=True)
+    hi_w = np.clip((lum - 135.0) / 120.0, 0.0, 1.0)
+    # Rich warm golden highlights
+    graded[:, :, 0] -= hi_w[:, :, 0] * 10.0
+    graded[:, :, 1] += hi_w[:, :, 0] * 4.0
+    graded[:, :, 2] += hi_w[:, :, 0] * 14.0
+    graded *= vignette
+    return np.clip(graded, 0, 255).astype(np.uint8)
+
+
+# ----------------------------------------------------------------------
+# Visual Overlay, Neon Glow & Editorial Typography Renderers
 # ----------------------------------------------------------------------
 class CaptionRenderer:
-    """Cached Pillow RGBA caption rasterizer for crisp burned-in typography."""
+    """Cached Pillow RGBA caption & watermark rasterizer with Gaussian outer glow."""
 
     _DEVA_RE = re.compile(r"[\u0900-\u097F]")
 
-    def __init__(self) -> None:
-        bold_font = find_font_path(bold=True)
-        reg_font = find_font_path(bold=False) or bold_font
-        deva_font = find_devanagari_font_path() or bold_font
-        if bold_font:
-            self.font_hero = ImageFont.truetype(bold_font, 60)
-            self.font_support = ImageFont.truetype(reg_font or bold_font, 40)
-            self.font_hud = ImageFont.truetype(bold_font, 24)
-        else:
-            self.font_hero = ImageFont.load_default()
-            self.font_support = ImageFont.load_default()
-            self.font_hud = ImageFont.load_default()
+    def __init__(self, out_w: int = OUT_W) -> None:
+        self.out_w = out_w
+        anton_font = find_editorial_font(("Anton-Regular", "Anton", "ArchivoBlack", "DejaVuSans-Bold"))
+        serif_italic = find_editorial_font(("PlayfairDisplay-Italic", "PlayfairDisplay", "LiberationSerif-Italic"))
+        sans_bold = find_editorial_font(("Montserrat-ExtraBold", "Montserrat-Bold", "DejaVuSans-Bold"))
+        sans_italic = find_editorial_font(("Montserrat-BoldItalic", "Montserrat-Italic", "PlayfairDisplay-Italic", "DejaVuSans-Oblique"))
+        deva_font = find_devanagari_font_path() or sans_bold or find_font_path(bold=True)
 
-        if deva_font:
-            self.font_deva_hero = ImageFont.truetype(deva_font, 56)
-            self.font_deva_support = ImageFont.truetype(deva_font, 40)
-        else:
-            self.font_deva_hero = self.font_hero
-            self.font_deva_support = self.font_support
-        self._cache: dict[tuple[str, str, str], np.ndarray] = {}
+        def _load(path: Optional[str], size: int) -> Any:
+            return ImageFont.truetype(path, size) if path else ImageFont.load_default()
 
-    def _pick_font(self, text: str, hero: bool) -> Any:
+        self.font_anton = _load(anton_font, 66)
+        self.font_serif_italic = _load(serif_italic or sans_italic, 52)
+        self.font_sans_bold = _load(sans_bold, 58)
+        self.font_sans_italic = _load(sans_italic or serif_italic, 36)
+        self.font_watermark = _load(sans_italic or serif_italic, 26)
+        self.font_hero = _load(sans_bold, 60)
+        self.font_support = _load(find_font_path(bold=False) or sans_bold, 40)
+
+        self.font_deva_hero = _load(deva_font, 56)
+        self.font_deva_italic = _load(deva_font, 46)
+        self.font_deva_support = _load(deva_font, 38)
+        self._cache: dict[tuple[Any, ...], np.ndarray] = {}
+
+    def _pick(self, text: str, latin_font: Any, deva_font: Any) -> Any:
         if self._DEVA_RE.search(text or ""):
-            return self.font_deva_hero if hero else self.font_deva_support
-        return self.font_hero if hero else self.font_support
+            return deva_font
+        return latin_font
+
+    def _wrap_lines(self, draw: ImageDraw.ImageDraw, text: str, font: Any, max_w: int) -> list[str]:
+        if not text:
+            return []
+        bbox = draw.textbbox((0, 0), text, font=font)
+        if (bbox[2] - bbox[0]) > max_w and " " in text:
+            words = text.split()
+            mid = len(words) // 2
+            return [" ".join(words[:mid]), " ".join(words[mid:])]
+        return [text]
 
     def render_caption_patch(
-        self, hero: str, support: str, style: str
+        self,
+        hero: str,
+        support: str,
+        style: str,
+        chunk_index: int = 0,
     ) -> np.ndarray:
-        """Render a (H, 1080, 4) BGRA overlay patch for the caption box."""
-        key = (hero, support, style)
+        """Render a (patch_h, out_w, 4) BGRA overlay patch for the caption box."""
+        key = (hero, support, style, chunk_index % 3 if style == "neon_two_tier" else 0, self.out_w)
         if key in self._cache:
             return self._cache[key]
 
-        patch_w, patch_h = OUT_W, 300
+        patch_w, patch_h = self.out_w, 320
         img = Image.new("RGBA", (patch_w, patch_h), (0, 0, 0, 0))
         draw = ImageDraw.Draw(img)
+        max_text_w = patch_w - 130
 
-        def draw_centered_text(
-            text: str, y_pos: int, font: Any, fill: tuple[int, int, int, int]
-        ) -> None:
-            if not text:
-                return
-            bbox = draw.textbbox((0, 0), text, font=font)
-            tw = bbox[2] - bbox[0]
-            # Auto-wrap if wider than 940px
-            if tw > 940 and " " in text:
-                words = text.split()
-                mid = len(words) // 2
-                lines = [" ".join(words[:mid]), " ".join(words[mid:])]
-            else:
-                lines = [text]
+        def draw_lines(
+            text: str,
+            y_pos: int,
+            font: Any,
+            fill: tuple[int, int, int, int],
+            glow_rgb: Optional[tuple[int, int, int]] = None,
+            glow_radius: int = 9,
+            stroke_w: int = 3,
+        ) -> int:
+            lines = self._wrap_lines(draw, text, font, max_text_w)
+            if not lines:
+                return y_pos
+            # Optional Gaussian outer glow layer
+            if glow_rgb is not None:
+                glow_layer = Image.new("RGBA", (patch_w, patch_h), (0, 0, 0, 0))
+                gdraw = ImageDraw.Draw(glow_layer)
+                gy = y_pos
+                for line in lines:
+                    lb = gdraw.textbbox((0, 0), line, font=font)
+                    lw, lh = lb[2] - lb[0], lb[3] - lb[1]
+                    gx = (patch_w - lw) // 2
+                    gdraw.text(
+                        (gx, gy),
+                        line,
+                        font=font,
+                        fill=(glow_rgb[0], glow_rgb[1], glow_rgb[2], 235),
+                        stroke_width=stroke_w + 3,
+                        stroke_fill=(glow_rgb[0], glow_rgb[1], glow_rgb[2], 220),
+                    )
+                    gy += lh + 12
+                blurred = glow_layer.filter(ImageFilter.GaussianBlur(radius=glow_radius))
+                img.alpha_composite(blurred)
+                img.alpha_composite(blurred)
 
             cur_y = y_pos
+            top_draw = ImageDraw.Draw(img)
             for line in lines:
-                lb = draw.textbbox((0, 0), line, font=font)
-                lw = lb[2] - lb[0]
-                lh = lb[3] - lb[1]
+                lb = top_draw.textbbox((0, 0), line, font=font)
+                lw, lh = lb[2] - lb[0], lb[3] - lb[1]
                 x = (patch_w - lw) // 2
-                # Crisp stroke + drop shadow
-                draw.text((x + 3, cur_y + 4), line, font=font, fill=(0, 0, 0, 215))
-                draw.text(
+                top_draw.text((x + 2, cur_y + 4), line, font=font, fill=(0, 0, 0, 210))
+                top_draw.text(
                     (x, cur_y),
                     line,
                     font=font,
                     fill=fill,
-                    stroke_width=3,
-                    stroke_fill=(0, 0, 0, 245),
+                    stroke_width=stroke_w,
+                    stroke_fill=(0, 0, 0, 240),
                 )
-                cur_y += lh + 10
+                cur_y += lh + 12
+            return cur_y
 
-        f_hero = self._pick_font(hero, hero=True)
-        f_supp = self._pick_font(support, hero=False)
+        if style == "neon_two_tier":
+            neon_rgb = NEON_GLOW_PALETTE[chunk_index % len(NEON_GLOW_PALETTE)]
+            f1 = self._pick(hero, self.font_anton, self.font_deva_hero)
+            f2 = self._pick(support, self.font_sans_italic, self.font_deva_support)
+            next_y = draw_lines(
+                hero[:36],
+                26,
+                f1,
+                (255, 255, 255, 255),
+                glow_rgb=neon_rgb,
+                glow_radius=10,
+                stroke_w=3,
+            )
+            draw_lines(support[:54], max(next_y + 4, 128), f2, (248, 248, 252, 245), stroke_w=2)
 
-        if style == "dark_focus_hud":
-            # Hero: bold RED uppercase; Support: smaller crisp WHITE
-            draw_centered_text(hero[:38], 20, f_hero, (255, 42, 42, 255))
-            draw_centered_text(support[:52], 120, f_supp, (245, 245, 245, 255))
+        elif style == "warm_serif_glow":
+            phrase = f"{hero} {support}".strip()[:62]
+            f_ser = self._pick(phrase, self.font_serif_italic, self.font_deva_italic)
+            draw_lines(
+                phrase,
+                40,
+                f_ser,
+                (255, 252, 244, 255),
+                glow_rgb=(255, 248, 232),
+                glow_radius=8,
+                stroke_w=2,
+            )
+
+        elif style == "recap_bold_caps":
+            phrase = f"{hero} {support}".strip().upper()[:56]
+            f_cap = self._pick(phrase, self.font_sans_bold, self.font_deva_hero)
+            draw_lines(phrase, 44, f_cap, (255, 255, 255, 255), stroke_w=4)
+
+        elif style == "dark_focus_hud":
+            f1 = self._pick(hero, self.font_hero, self.font_deva_hero)
+            f2 = self._pick(support, self.font_support, self.font_deva_support)
+            draw_lines(hero[:38], 20, f1, (255, 42, 42, 255))
+            draw_lines(support[:52], 120, f2, (245, 245, 245, 255))
+
         elif style == "cinema_blur_split":
-            # Hero: warm cinematic GOLD; Support: clean WHITE
-            draw_centered_text(hero[:38], 20, f_hero, (255, 216, 77, 255))
-            draw_centered_text(support[:52], 120, f_supp, (250, 250, 250, 255))
+            f1 = self._pick(hero, self.font_hero, self.font_deva_hero)
+            f2 = self._pick(support, self.font_support, self.font_deva_support)
+            draw_lines(hero[:38], 20, f1, (255, 216, 77, 255))
+            draw_lines(support[:52], 120, f2, (250, 250, 250, 255))
+
         else:
-            # depth_node_hud: bold RED/WHITE mixed editorial kinetic typography
-            draw_centered_text(hero[:38], 20, f_hero, (255, 255, 255, 255))
-            draw_centered_text(support[:52], 120, f_supp, (255, 48, 48, 255))
+            f1 = self._pick(hero, self.font_hero, self.font_deva_hero)
+            f2 = self._pick(support, self.font_support, self.font_deva_support)
+            draw_lines(hero[:38], 20, f1, (255, 255, 255, 255))
+            draw_lines(support[:52], 120, f2, (255, 48, 48, 255))
 
         rgba = np.array(img)
         bgra = cv2.cvtColor(rgba, cv2.COLOR_RGBA2BGRA)
         if len(self._cache) < 256:
             self._cache[key] = bgra
+        return bgra
+
+    def render_watermark_patch(
+        self, text: str, position: str = "bottom_center"
+    ) -> np.ndarray:
+        """Render a minimal subtle channel watermark patch (corner or bottom-center italic)."""
+        key = ("wm", text, position, self.out_w)
+        if key in self._cache:
+            return self._cache[key]
+
+        patch_w, patch_h = self.out_w, 90
+        img = Image.new("RGBA", (patch_w, patch_h), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(img)
+        label = (text or "@IndianMoviesClips").strip()[:36]
+        lb = draw.textbbox((0, 0), label, font=self.font_watermark)
+        lw = lb[2] - lb[0]
+        if position == "corner":
+            x = max(24, patch_w - lw - 42)
+            y = 26
+            fill = (240, 240, 245, 145)
+        else:
+            x = (patch_w - lw) // 2
+            y = 26
+            fill = (248, 246, 240, 170)
+
+        draw.text((x + 2, y + 2), label, font=self.font_watermark, fill=(0, 0, 0, 160))
+        draw.text((x, y), label, font=self.font_watermark, fill=fill)
+
+        rgba = np.array(img)
+        bgra = cv2.cvtColor(rgba, cv2.COLOR_RGBA2BGRA)
+        self._cache[key] = bgra
         return bgra
 
 
@@ -497,16 +726,6 @@ def _alpha_composite_bgra(
     canvas_bgr[y1:y2, : pw] = blended.astype(np.uint8)
 
 
-def _create_vignette_mask(w: int, h: int, strength: float = 0.65) -> np.ndarray:
-    """Precompute radial vignette multiplier (h, w, 1) float32."""
-    xs = np.linspace(-1.0, 1.0, w, dtype=np.float32)
-    ys = np.linspace(-1.0, 1.0, h, dtype=np.float32)
-    xv, yv = np.meshgrid(xs, ys)
-    dist = np.sqrt(xv ** 2 + yv ** 2)
-    mask = 1.0 - strength * np.clip((dist - 0.35) / 1.05, 0.0, 1.0) ** 1.6
-    return mask[:, :, None]
-
-
 def _draw_corner_brackets(
     img: np.ndarray,
     x1: int,
@@ -518,16 +737,12 @@ def _draw_corner_brackets(
     corner_len: int = 24,
 ) -> None:
     cl = max(8, min(corner_len, (x2 - x1) // 3, (y2 - y1) // 3))
-    # Top-left
     cv2.line(img, (x1, y1), (x1 + cl, y1), color, thickness, cv2.LINE_AA)
     cv2.line(img, (x1, y1), (x1, y1 + cl), color, thickness, cv2.LINE_AA)
-    # Top-right
     cv2.line(img, (x2, y1), (x2 - cl, y1), color, thickness, cv2.LINE_AA)
     cv2.line(img, (x2, y1), (x2, y1 + cl), color, thickness, cv2.LINE_AA)
-    # Bottom-left
     cv2.line(img, (x1, y2), (x1 + cl, y2), color, thickness, cv2.LINE_AA)
     cv2.line(img, (x1, y2), (x1, y2 - cl), color, thickness, cv2.LINE_AA)
-    # Bottom-right
     cv2.line(img, (x2, y2), (x2 - cl, y2), color, thickness, cv2.LINE_AA)
     cv2.line(img, (x2, y2), (x2, y2 - cl), color, thickness, cv2.LINE_AA)
 
@@ -554,66 +769,273 @@ def _draw_dashed_line(
         cv2.line(img, p1, p2, color, thickness, cv2.LINE_AA)
 
 
+# ----------------------------------------------------------------------
+# Aggressive Pause Trimmer & Frame-Accurate A/V Prep
+# ----------------------------------------------------------------------
+def _extract_pause_trimmed_segment(
+    source_video_path: Path,
+    segment: HighlightSegment,
+    out_mp4: Path,
+    fps_target: int,
+    max_pause_sec: float = 0.65,
+) -> list[CaptionChunk]:
+    """Extract segment to out_mp4 while aggressively collapsing long silent pauses (>0.65s).
+
+    Returns caption chunks remapped to the compacted timeline so A/V and captions stay locked.
+    """
+    if not segment.captions:
+        run_ffmpeg(
+            [
+                "-ss",
+                f"{segment.start_sec:.3f}",
+                "-t",
+                f"{segment.duration_sec:.3f}",
+                "-i",
+                str(source_video_path),
+                "-r",
+                str(fps_target),
+                "-af",
+                "aresample=48000:async=1:first_pts=0",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "veryfast",
+                "-crf",
+                "17",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "192k",
+                "-ar",
+                "48000",
+                "-ac",
+                "2",
+                str(out_mp4),
+            ]
+        )
+        return []
+
+    # Merge adjacent speech windows with 0.18s padding, keeping pauses <= max_pause_sec
+    pad = 0.18
+    raw_spans: list[tuple[float, float]] = []
+    for c in segment.captions:
+        s = max(0.0, c.start - pad)
+        e = min(segment.duration_sec, c.end + pad)
+        if raw_spans and s - raw_spans[-1][1] <= max_pause_sec:
+            raw_spans[-1] = (raw_spans[-1][0], max(raw_spans[-1][1], e))
+        else:
+            raw_spans.append((s, e))
+
+    # Avoid tiny micro-cuts if total kept span is almost the whole clip or >12 pieces
+    if len(raw_spans) <= 1 or len(raw_spans) > 12:
+        run_ffmpeg(
+            [
+                "-ss",
+                f"{segment.start_sec:.3f}",
+                "-t",
+                f"{segment.duration_sec:.3f}",
+                "-i",
+                str(source_video_path),
+                "-r",
+                str(fps_target),
+                "-af",
+                "aresample=48000:async=1:first_pts=0",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "veryfast",
+                "-crf",
+                "17",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "192k",
+                "-ar",
+                "48000",
+                "-ac",
+                "2",
+                str(out_mp4),
+            ]
+        )
+        return list(segment.captions)
+
+    # Trim & concat active speech sub-spans frame-accurately in FFmpeg
+    info = probe_media_info(source_video_path)
+    has_audio = bool(info["has_audio"])
+    filter_parts: list[str] = []
+    concat_inputs: list[str] = []
+    remapped_offsets: list[tuple[float, float, float]] = []
+    out_cursor = 0.0
+
+    for idx, (rel_s, rel_e) in enumerate(raw_spans):
+        abs_s = segment.start_sec + rel_s
+        abs_e = segment.start_sec + rel_e
+        dur = max(0.25, abs_e - abs_s)
+        remapped_offsets.append((rel_s, rel_e, out_cursor))
+        out_cursor += dur
+
+        filter_parts.append(
+            f"[0:v]trim=start={abs_s:.3f}:end={abs_e:.3f},setpts=PTS-STARTPTS[v{idx}]"
+        )
+        if has_audio:
+            filter_parts.append(
+                f"[0:a]atrim=start={abs_s:.3f}:end={abs_e:.3f},asetpts=PTS-STARTPTS,"
+                f"aresample=48000:async=1:first_pts=0[a{idx}]"
+            )
+            concat_inputs.append(f"[v{idx}][a{idx}]")
+        else:
+            concat_inputs.append(f"[v{idx}]")
+
+    n = len(raw_spans)
+    if has_audio:
+        filter_parts.append(f"{''.join(concat_inputs)}concat=n={n}:v=1:a=1[vout][aout]")
+        map_args = ["-map", "[vout]", "-map", "[aout]"]
+    else:
+        filter_parts.append(f"{''.join(concat_inputs)}concat=n={n}:v=1:a=0[vout]")
+        map_args = ["-map", "[vout]"]
+
+    run_ffmpeg(
+        [
+            "-i",
+            str(source_video_path),
+            "-filter_complex",
+            ";".join(filter_parts),
+            *map_args,
+            "-r",
+            str(fps_target),
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "17",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-ar",
+            "48000",
+            "-ac",
+            "2",
+            str(out_mp4),
+        ]
+    )
+
+    # Remap CaptionChunk timestamps onto the compacted output timeline
+    new_captions: list[CaptionChunk] = []
+    for c in segment.captions:
+        mid = 0.5 * (c.start + c.end)
+        for sp_s, sp_e, new_base in remapped_offsets:
+            if sp_s - 0.2 <= mid <= sp_e + 0.2:
+                ns = max(0.0, new_base + (c.start - sp_s))
+                ne = max(ns + 0.25, new_base + (c.end - sp_s))
+                new_captions.append(CaptionChunk(ns, ne, c.hero_text, c.support_text))
+                break
+    return new_captions
+
+
 class VideoEditor:
-    """Renders 9:16 stylized short clips from a source video segment."""
+    """Renders 4:5 or 9:16 stylized short clips from a source video segment."""
 
     def __init__(self) -> None:
         self.tracker = FaceHeadTracker()
-        self.caption_renderer = CaptionRenderer()
-        self.vignette = _create_vignette_mask(OUT_W, OUT_H, strength=0.68)
+        self._caption_renderers: dict[int, CaptionRenderer] = {}
+        self._vignettes: dict[tuple[int, int, float], np.ndarray] = {}
 
     def close(self) -> None:
         self.tracker.close()
 
+    def _get_caption_renderer(self, out_w: int) -> CaptionRenderer:
+        if out_w not in self._caption_renderers:
+            self._caption_renderers[out_w] = CaptionRenderer(out_w=out_w)
+        return self._caption_renderers[out_w]
+
+    def _get_vignette(self, w: int, h: int, strength: float) -> np.ndarray:
+        key = (w, h, round(strength, 2))
+        if key not in self._vignettes:
+            self._vignettes[key] = _create_vignette_mask(w, h, strength=strength)
+        return self._vignettes[key]
+
     def _find_active_caption(
         self, captions: list[CaptionChunk], t_rel: float
-    ) -> Optional[CaptionChunk]:
-        for c in captions:
+    ) -> tuple[int, Optional[CaptionChunk]]:
+        for idx, c in enumerate(captions):
             if c.start <= t_rel <= c.end:
-                return c
-        return None
+                return idx, c
+        return 0, None
 
     def render_short_clip(
         self,
         source_video_path: Path,
         segment: HighlightSegment,
         output_path: Path,
-        style_preset: str = "dark_focus_hud",
+        style_preset: str = "neon_two_tier",
         channel_label: str = "AUTO",
         bgm_path: Optional[Path] = None,
         bgm_volume: float = 0.13,
+        aspect_ratio: str = "9:16",
+        fps_target: int = 30,
+        trim_pauses: bool = True,
+        watermark_text: str = "",
     ) -> Path:
-        """Cut, reframe, track face/head, render HUD & captions, and mux normalized audio (+ optional BGM)."""
+        """Cut, pause-trim, face-track, grade, zoom, render preset & captions, unsharp, loudnorm -16 LUFS."""
+        out_w, out_h = OUT_DIMS.get(aspect_ratio, (OUT_W, OUT_H))
+        fps_out = 60 if fps_target >= 60 else 30
+
         output_path.parent.mkdir(parents=True, exist_ok=True)
         temp_segment = output_path.with_name(f"{output_path.stem}_raw_seg.mp4")
         temp_video_only = output_path.with_name(f"{output_path.stem}_hud.mp4")
 
-        # 1. Fast accurate cut + normalize fps to 30fps via FFmpeg
-        run_ffmpeg(
-            [
-                "-ss",
-                f"{segment.start_sec:.2f}",
-                "-t",
-                f"{segment.duration_sec:.2f}",
-                "-i",
-                str(source_video_path),
-                "-r",
-                str(OUT_FPS),
-                "-c:v",
-                "libx264",
-                "-preset",
-                "veryfast",
-                "-crf",
-                "18",
-                "-c:a",
-                "aac",
-                "-ar",
-                "48000",
-                "-ac",
-                "2",
-                str(temp_segment),
-            ]
-        )
+        # 1. Cut segment + aggressively collapse dead-air pauses if enabled
+        if trim_pauses:
+            active_captions = _extract_pause_trimmed_segment(
+                source_video_path, segment, temp_segment, fps_target=fps_out
+            )
+        else:
+            run_ffmpeg(
+                [
+                    "-ss",
+                    f"{segment.start_sec:.3f}",
+                    "-t",
+                    f"{segment.duration_sec:.3f}",
+                    "-i",
+                    str(source_video_path),
+                    "-r",
+                    str(fps_out),
+                    "-af",
+                    "aresample=48000:async=1:first_pts=0",
+                    "-c:v",
+                    "libx264",
+                    "-preset",
+                    "veryfast",
+                    "-crf",
+                    "17",
+                    "-c:a",
+                    "aac",
+                    "-b:a",
+                    "192k",
+                    "-ar",
+                    "48000",
+                    "-ac",
+                    "2",
+                    str(temp_segment),
+                ]
+            )
+            active_captions = list(segment.captions)
+
+        # Beat timestamps for moody_attitude_cut
+        beat_times: list[float] = []
+        if style_preset == "moody_attitude_cut":
+            seg_wav = output_path.with_name(f"{output_path.stem}_beats.wav")
+            try:
+                seg_info_pre = probe_media_info(temp_segment)
+                if seg_info_pre["has_audio"]:
+                    extract_wav_16k(temp_segment, seg_wav)
+                    beat_times = _detect_beat_times(seg_wav, min_gap_sec=1.8)
+            except Exception:
+                pass
+            finally:
+                seg_wav.unlink(missing_ok=True)
 
         cap = cv2.VideoCapture(str(temp_segment))
         if not cap.isOpened():
@@ -621,10 +1043,10 @@ class VideoEditor:
 
         src_w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
         src_h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-        fps = float(cap.get(cv2.CAP_PROP_FPS) or OUT_FPS)
+        fps = float(cap.get(cv2.CAP_PROP_FPS) or fps_out)
         total_frames = max(1, int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or (segment.duration_sec * fps)))
 
-        # Open FFmpeg rawvideo stdin pipe for crisp H.264 output
+        # Open FFmpeg rawvideo stdin pipe with unsharp=5:5:0.7 + CRF 19 HD output
         ffmpeg_cmd = [
             "ffmpeg",
             "-y",
@@ -638,17 +1060,19 @@ class VideoEditor:
             "-pix_fmt",
             "bgr24",
             "-s",
-            f"{OUT_W}x{OUT_H}",
+            f"{out_w}x{out_h}",
             "-r",
-            f"{OUT_FPS}",
+            f"{fps_out}",
             "-i",
             "-",
+            "-vf",
+            "unsharp=5:5:0.7:5:5:0.0,format=yuv420p",
             "-c:v",
             "libx264",
             "-preset",
-            "veryfast",
+            "medium",
             "-crf",
-            "21",
+            "19",
             "-pix_fmt",
             "yuv420p",
             str(temp_video_only),
@@ -657,17 +1081,19 @@ class VideoEditor:
             ffmpeg_cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE
         )
 
-        # Deterministic dust particles for Style A
+        # Deterministic dust particles for dark_focus_hud
         rng = np.random.default_rng(42)
         n_dust = 45
-        dust_x = rng.uniform(0, OUT_W, size=n_dust)
-        dust_y = rng.uniform(0, OUT_H, size=n_dust)
+        dust_x = rng.uniform(0, out_w, size=n_dust)
+        dust_y = rng.uniform(0, out_h, size=n_dust)
         dust_vy = rng.uniform(-1.6, -0.4, size=n_dust)
         dust_r = rng.integers(1, 4, size=n_dust)
 
         smooth_cx = src_w / 2.0
         smooth_face: Optional[tuple[float, float, float, float]] = None
         frame_idx = 0
+        cap_renderer = self._get_caption_renderer(out_w)
+        wm_handle = watermark_text or f"@{re.sub(r'[^A-Za-z0-9_]', '', channel_label) or 'AutoClips'}"
 
         try:
             while True:
@@ -676,13 +1102,21 @@ class VideoEditor:
                     break
 
                 t_rel = frame_idx / fps
-                # Detect face every 3 frames for speed + EMA smooth
-                if frame_idx % 3 == 0:
+                progress = min(1.0, frame_idx / float(total_frames))
+
+                # Detect face every 2 frames (or every frame on cut-heavy dialogue presets)
+                detect_stride = 2 if style_preset in ("clean_dialogue_cut", "recap_bold_caps") else 3
+                if frame_idx % detect_stride == 0:
                     det = self.tracker.detect_primary_face(frame)
                     if det is not None:
                         fx, fy, fw, fh = det
                         cx = fx + fw / 2.0
-                        smooth_cx = 0.84 * smooth_cx + 0.16 * cx
+                        # Snap immediately on camera cuts (>20% horizontal jump)
+                        if abs(cx - smooth_cx) > (src_w * 0.20):
+                            smooth_cx = 0.15 * smooth_cx + 0.85 * cx
+                        else:
+                            smooth_cx = 0.84 * smooth_cx + 0.16 * cx
+
                         if smooth_face is None:
                             smooth_face = (float(fx), float(fy), float(fw), float(fh))
                         else:
@@ -693,18 +1127,71 @@ class VideoEditor:
                                 0.78 * smooth_face[3] + 0.22 * fh,
                             )
 
-                if style_preset == "depth_node_hud":
+                if style_preset in CINEMATIC_PRESETS:
+                    canvas = self._render_cinematic_preset_frame(
+                        frame=frame,
+                        src_w=src_w,
+                        src_h=src_h,
+                        out_w=out_w,
+                        out_h=out_h,
+                        smooth_cx=smooth_cx,
+                        preset=style_preset,
+                        t_rel=t_rel,
+                        progress=progress,
+                        beat_times=beat_times,
+                    )
+                    if style_preset == "neon_two_tier":
+                        c_idx, active_cap = self._find_active_caption(active_captions, t_rel)
+                        if active_cap:
+                            patch = cap_renderer.render_caption_patch(
+                                active_cap.hero_text, active_cap.support_text, style_preset, chunk_index=c_idx
+                            )
+                            _alpha_composite_bgra(canvas, patch, int(out_h * 0.68))
+                    elif style_preset == "warm_serif_glow":
+                        c_idx, active_cap = self._find_active_caption(active_captions, t_rel)
+                        if active_cap:
+                            patch = cap_renderer.render_caption_patch(
+                                active_cap.hero_text, active_cap.support_text, style_preset
+                            )
+                            _alpha_composite_bgra(canvas, patch, int(out_h * 0.74))
+                    elif style_preset == "recap_bold_caps":
+                        c_idx, active_cap = self._find_active_caption(active_captions, t_rel)
+                        if active_cap:
+                            patch = cap_renderer.render_caption_patch(
+                                active_cap.hero_text, active_cap.support_text, style_preset
+                            )
+                            _alpha_composite_bgra(canvas, patch, int(out_h * 0.62))
+                    elif style_preset == "moody_attitude_cut":
+                        wm = cap_renderer.render_watermark_patch(wm_handle, position="corner")
+                        _alpha_composite_bgra(canvas, wm, out_h - 105)
+                    elif style_preset == "clean_dialogue_cut":
+                        wm = cap_renderer.render_watermark_patch(wm_handle, position="bottom_center")
+                        _alpha_composite_bgra(canvas, wm, out_h - 115)
+
+                elif style_preset == "depth_node_hud":
                     canvas = self._render_style_b_frame(
-                        frame, src_w, src_h, smooth_face, frame_idx, channel_label
+                        frame, src_w, src_h, smooth_face, frame_idx, channel_label, out_w, out_h
                     )
-                    caption_y = 1360
+                    _, active_cap = self._find_active_caption(active_captions, t_rel)
+                    if active_cap:
+                        patch = cap_renderer.render_caption_patch(
+                            active_cap.hero_text, active_cap.support_text, style_preset
+                        )
+                        _alpha_composite_bgra(canvas, patch, int(out_h * 0.71))
+
                 elif style_preset == "cinema_blur_split":
-                    progress = min(1.0, frame_idx / float(total_frames))
                     canvas = self._render_style_c_frame(
-                        frame, src_w, src_h, smooth_cx, progress, channel_label
+                        frame, src_w, src_h, smooth_cx, progress, channel_label, out_w, out_h
                     )
-                    caption_y = 1350
+                    _, active_cap = self._find_active_caption(active_captions, t_rel)
+                    if active_cap:
+                        patch = cap_renderer.render_caption_patch(
+                            active_cap.hero_text, active_cap.support_text, style_preset
+                        )
+                        _alpha_composite_bgra(canvas, patch, int(out_h * 0.70))
+
                 else:
+                    # dark_focus_hud
                     canvas = self._render_style_a_frame(
                         frame,
                         src_w,
@@ -716,15 +1203,15 @@ class VideoEditor:
                         dust_y,
                         dust_vy,
                         dust_r,
+                        out_w,
+                        out_h,
                     )
-                    caption_y = 1390
-
-                active_cap = self._find_active_caption(segment.captions, t_rel)
-                if active_cap:
-                    patch = self.caption_renderer.render_caption_patch(
-                        active_cap.hero_text, active_cap.support_text, style_preset
-                    )
-                    _alpha_composite_bgra(canvas, patch, caption_y)
+                    _, active_cap = self._find_active_caption(active_captions, t_rel)
+                    if active_cap:
+                        patch = cap_renderer.render_caption_patch(
+                            active_cap.hero_text, active_cap.support_text, style_preset
+                        )
+                        _alpha_composite_bgra(canvas, patch, int(out_h * 0.72))
 
                 assert writer_proc.stdin is not None
                 writer_proc.stdin.write(canvas.tobytes())
@@ -734,7 +1221,7 @@ class VideoEditor:
                 writer_proc.stdin.close()
                 writer_proc.stdin = None
             stderr_bytes = writer_proc.stderr.read() if writer_proc.stderr else b""
-            writer_proc.wait(timeout=300)
+            writer_proc.wait(timeout=420)
             if writer_proc.returncode != 0:
                 raise RuntimeError(
                     f"FFmpeg rawvideo encode failed: {stderr_bytes.decode('utf-8', 'ignore')[-800:]}"
@@ -744,7 +1231,7 @@ class VideoEditor:
             if writer_proc.poll() is None:
                 writer_proc.kill()
 
-        # 2. Mux video + loudness-normalized audio (+ subtle trending BGM if provided)
+        # 2. Mux video + -16 LUFS 48kHz stereo normalized audio (+ subtle BGM) with zero truncation
         seg_info = probe_media_info(temp_segment)
         has_bgm = bgm_path is not None and bgm_path.exists()
 
@@ -761,11 +1248,11 @@ class VideoEditor:
                     str(bgm_path),
                     "-filter_complex",
                     (
-                        "[1:a]aresample=48000,aformat=channel_layouts=stereo[voice];"
-                        "[2:a]aresample=48000,aformat=channel_layouts=stereo,"
+                        "[1:a]aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo[voice];"
+                        "[2:a]aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo,"
                         f"highpass=f=120,lowpass=f=5500,volume={bgm_volume:.2f}[bgm];"
                         "[voice][bgm]amix=inputs=2:duration=first:normalize=0,"
-                        "loudnorm=I=-14:TP=-1.5:LRA=11[aout]"
+                        "loudnorm=I=-16:TP=-1.5:LRA=11[aout]"
                     ),
                     "-map",
                     "0:v:0",
@@ -797,7 +1284,7 @@ class VideoEditor:
                     "-c:v",
                     "copy",
                     "-af",
-                    "loudnorm=I=-14:TP=-1.5:LRA=11",
+                    "aresample=48000:async=1:first_pts=0,loudnorm=I=-16:TP=-1.5:LRA=11",
                     "-c:a",
                     "aac",
                     "-b:a",
@@ -840,6 +1327,65 @@ class VideoEditor:
 
         return output_path
 
+    def _render_cinematic_preset_frame(
+        self,
+        frame: np.ndarray,
+        src_w: int,
+        src_h: int,
+        out_w: int,
+        out_h: int,
+        smooth_cx: float,
+        preset: str,
+        t_rel: float,
+        progress: float,
+        beat_times: list[float],
+    ) -> np.ndarray:
+        """Render frame for Presets A-E with face-centered framing, dynamic zoom/cuts, & color grade."""
+        # Compute dynamic zoom factor (1.00x -> 1.06x) based on preset pacing
+        if preset == "recap_bold_caps":
+            # Fast-paced shot change every 2.5s (1.00x vs 1.06x punch)
+            shot_idx = int(t_rel // 2.5)
+            zoom = 1.06 if (shot_idx % 2 == 1) else 1.00
+        elif preset == "moody_attitude_cut":
+            # Beat-synced impact zoom punch decaying smoothly
+            zoom = 1.00
+            for bt in beat_times:
+                dt = t_rel - bt
+                if 0.0 <= dt <= 0.45:
+                    zoom = max(zoom, 1.00 + 0.06 * (1.0 - dt / 0.45))
+                    break
+            if zoom == 1.00:
+                zoom = 1.0 + 0.04 * (0.5 - 0.5 * math.cos(progress * math.pi * 2.0))
+        elif preset == "clean_dialogue_cut":
+            # Subtle alternating shot-reverse-shot zoom on rapid dialogue cuts
+            shot_idx = int(t_rel // 3.0)
+            zoom = 1.04 if (shot_idx % 2 == 1) else 1.00
+        else:
+            # Smooth emotional zoom-in (1.00x -> 1.06x) across clip climax
+            ease = 0.5 - 0.5 * math.cos(math.pi * min(1.0, progress * 1.15))
+            zoom = 1.00 + 0.06 * ease
+
+        target_ratio = out_w / float(out_h)
+        base_crop_h = src_h
+        base_crop_w = int(round(base_crop_h * target_ratio))
+        if base_crop_w > src_w:
+            base_crop_w = src_w
+            base_crop_h = int(round(base_crop_w / target_ratio))
+
+        crop_w = max(64, int(round(base_crop_w / zoom)))
+        crop_h = max(64, int(round(base_crop_h / zoom)))
+
+        x1 = int(round(smooth_cx - crop_w / 2.0))
+        x1 = max(0, min(src_w - crop_w, x1))
+        y1 = max(0, (src_h - crop_h) // 2)
+
+        cropped = frame[y1 : y1 + crop_h, x1 : x1 + crop_w]
+        canvas = cv2.resize(cropped, (out_w, out_h), interpolation=cv2.INTER_LANCZOS4)
+
+        vig_strength = 0.58 if preset == "moody_attitude_cut" else (0.30 if preset == "clean_dialogue_cut" else 0.44)
+        vignette = self._get_vignette(out_w, out_h, vig_strength)
+        return _apply_cinematic_grade(canvas, preset, vignette)
+
     def _render_style_a_frame(
         self,
         frame: np.ndarray,
@@ -852,9 +1398,11 @@ class VideoEditor:
         dust_y: np.ndarray,
         dust_vy: np.ndarray,
         dust_r: np.ndarray,
+        out_w: int = OUT_W,
+        out_h: int = OUT_H,
     ) -> np.ndarray:
-        """Style A (dark_focus_hud): 9:16 face-tracked reframe, vignette, dust, FOCUS HUD."""
-        target_ratio = OUT_W / OUT_H  # 9 / 16
+        """HUD Style (dark_focus_hud): face-tracked reframe, vignette, dust, FOCUS HUD."""
+        target_ratio = out_w / float(out_h)
         crop_h = src_h
         crop_w = int(round(crop_h * target_ratio))
         if crop_w > src_w:
@@ -866,48 +1414,38 @@ class VideoEditor:
         y1 = max(0, (src_h - crop_h) // 2)
 
         cropped = frame[y1 : y1 + crop_h, x1 : x1 + crop_w]
-        canvas = cv2.resize(cropped, (OUT_W, OUT_H), interpolation=cv2.INTER_LINEAR)
+        canvas = cv2.resize(cropped, (out_w, out_h), interpolation=cv2.INTER_LINEAR)
 
-        # High-contrast grade + dark vignette
+        vignette = self._get_vignette(out_w, out_h, 0.68)
         canvas = cv2.convertScaleAbs(canvas, alpha=1.10, beta=-10)
-        canvas = np.clip(canvas.astype(np.float32) * self.vignette, 0, 255).astype(np.uint8)
+        canvas = np.clip(canvas.astype(np.float32) * vignette, 0, 255).astype(np.uint8)
 
-        # Subtle floating dust particles
-        dust_y[:] = (dust_y + dust_vy) % OUT_H
+        dust_y[:] = (dust_y + dust_vy) % out_h
         for idx in range(len(dust_x)):
             px = int(dust_x[idx])
             py = int(dust_y[idx])
             cv2.circle(canvas, (px, py), int(dust_r[idx]), (210, 210, 220), -1, cv2.LINE_AA)
 
-        # Compute FOCUS viewfinder box over eyes/face in output coordinates
-        sx = OUT_W / float(crop_w)
-        sy = OUT_H / float(crop_h)
+        sx = out_w / float(crop_w)
+        sy = out_h / float(crop_h)
         if smooth_face is not None:
             fx, fy, fw, fh = smooth_face
-            # Shift slightly upward around eyes
             box_x1 = int((fx - x1) * sx) - 18
             box_y1 = int((fy - y1) * sy) - 10
             box_x2 = int((fx + fw - x1) * sx) + 18
             box_y2 = int((fy + fh * 0.65 - y1) * sy) + 18
         else:
-            box_x1, box_y1, box_x2, box_y2 = 380, 520, 700, 720
+            box_x1, box_y1, box_x2, box_y2 = 380, int(out_h * 0.28), 700, int(out_h * 0.40)
 
-        box_x1 = max(30, min(OUT_W - 140, box_x1))
-        box_y1 = max(80, min(OUT_H - 360, box_y1))
-        box_x2 = max(box_x1 + 90, min(OUT_W - 30, box_x2))
-        box_y2 = max(box_y1 + 70, min(OUT_H - 260, box_y2))
+        box_x1 = max(30, min(out_w - 140, box_x1))
+        box_y1 = max(80, min(out_h - 360, box_y1))
+        box_x2 = max(box_x1 + 90, min(out_w - 30, box_x2))
+        box_y2 = max(box_y1 + 70, min(out_h - 260, box_y2))
 
-        # Subtle glitch/glow pulse + white FOCUS brackets
-        glow_shift = 1 if (frame_idx % 29 == 0) else 0
-        if glow_shift:
-            _draw_corner_brackets(
-                canvas, box_x1 + 2, box_y1, box_x2 + 2, box_y2, (120, 120, 255), 2, 22
-            )
-        _draw_corner_brackets(
-            canvas, box_x1, box_y1, box_x2, box_y2, (255, 255, 255), 3, 22
-        )
+        if frame_idx % 29 == 0:
+            _draw_corner_brackets(canvas, box_x1 + 2, box_y1, box_x2 + 2, box_y2, (120, 120, 255), 2, 22)
+        _draw_corner_brackets(canvas, box_x1, box_y1, box_x2, box_y2, (255, 255, 255), 3, 22)
 
-        # Animated micro scanline inside FOCUS box
         scan_span = max(1, box_y2 - box_y1 - 8)
         scan_y = box_y1 + 4 + ((frame_idx * 4) % scan_span)
         cv2.line(canvas, (box_x1 + 8, scan_y), (box_x2 - 8, scan_y), (235, 235, 255), 1, cv2.LINE_AA)
@@ -932,33 +1470,23 @@ class VideoEditor:
         smooth_face: Optional[tuple[float, float, float, float]],
         frame_idx: int,
         channel_label: str,
+        out_w: int = OUT_W,
+        out_h: int = OUT_H,
     ) -> np.ndarray:
-        """Style B (depth_node_hud): 16:9 centered on 9:16 black canvas + red node tracking."""
-        canvas = np.zeros((OUT_H, OUT_W, 3), dtype=np.uint8)
-
-        # Fit 16:9 frame into 1080x608 centered vertically at y=656
-        box_w = OUT_W
-        box_h = int(round(box_w * 9.0 / 16.0))  # 608
-        y_top = (OUT_H - box_h) // 2  # 656
+        """HUD Style (depth_node_hud): 16:9 centered on black canvas + red node tracking."""
+        canvas = np.zeros((out_h, out_w, 3), dtype=np.uint8)
+        box_w = out_w
+        box_h = int(round(box_w * 9.0 / 16.0))
+        y_top = (out_h - box_h) // 2
 
         resized = cv2.resize(frame, (box_w, box_h), interpolation=cv2.INTER_LINEAR)
         canvas[y_top : y_top + box_h, 0:box_w] = resized
 
-        # Subtle editorial frame border lines
-        red = (45, 45, 245)  # BGR
+        red = (45, 45, 245)
         dim_red = (35, 35, 165)
         white = (240, 240, 240)
-        cv2.line(canvas, (40, y_top - 12), (OUT_W - 40, y_top - 12), dim_red, 1, cv2.LINE_AA)
-        cv2.line(
-            canvas,
-            (40, y_top + box_h + 12),
-            (OUT_W - 40, y_top + box_h + 12),
-            dim_red,
-            1,
-            cv2.LINE_AA,
-        )
-
-        # Top editorial HUD telemetry
+        cv2.line(canvas, (40, y_top - 12), (out_w - 40, y_top - 12), dim_red, 1, cv2.LINE_AA)
+        cv2.line(canvas, (40, y_top + box_h + 12), (out_w - 40, y_top + box_h + 12), dim_red, 1, cv2.LINE_AA)
         cv2.putText(
             canvas,
             f"DEPTH // {channel_label.upper()[:18]}",
@@ -970,14 +1498,13 @@ class VideoEditor:
             cv2.LINE_AA,
         )
 
-        # Face bounding box & dashed node lines with live (x, y) coordinate label
         sx = box_w / float(src_w)
         sy = box_h / float(src_h)
         if smooth_face is not None:
             fx, fy, fw, fh = smooth_face
             bx1 = max(8, int(fx * sx))
             by1 = y_top + max(8, int(fy * sy))
-            bx2 = min(OUT_W - 8, int((fx + fw) * sx))
+            bx2 = min(out_w - 8, int((fx + fw) * sx))
             by2 = y_top + min(box_h - 8, int((fy + fh) * sy))
         else:
             bx1, by1, bx2, by2 = 430, y_top + 170, 650, y_top + 390
@@ -987,17 +1514,14 @@ class VideoEditor:
         cy_px = (by1 + by2) // 2
         cv2.circle(canvas, (cx_px, cy_px), 4, red, -1, cv2.LINE_AA)
 
-        anchor = (min(OUT_W - 220, bx2 + 65), max(y_top + 40, by1 - 24))
+        anchor = (min(out_w - 220, bx2 + 65), max(y_top + 40, by1 - 24))
         _draw_dashed_line(canvas, (bx2, by1), anchor, red, thickness=1, dash_len=8)
-        _draw_dashed_line(
-            canvas, (cx_px, by2), (cx_px, y_top + box_h + 12), dim_red, thickness=1, dash_len=8
-        )
+        _draw_dashed_line(canvas, (cx_px, by2), (cx_px, y_top + box_h + 12), dim_red, thickness=1, dash_len=8)
         cv2.circle(canvas, anchor, 4, white, -1, cv2.LINE_AA)
 
-        coord_label = f"NODE_01 ({cx_px}, {cy_px})"
         cv2.putText(
             canvas,
-            coord_label,
+            f"NODE_01 ({cx_px}, {cy_px})",
             (anchor[0] + 8, anchor[1] + 5),
             cv2.FONT_HERSHEY_SIMPLEX,
             0.52,
@@ -1005,8 +1529,6 @@ class VideoEditor:
             1,
             cv2.LINE_AA,
         )
-
-        # Subtle frame counter telemetry
         cv2.putText(
             canvas,
             f"FRM:{frame_idx:04d}  LOCK:ACTIVE",
@@ -1027,15 +1549,15 @@ class VideoEditor:
         smooth_cx: float,
         progress: float,
         channel_label: str,
+        out_w: int = OUT_W,
+        out_h: int = OUT_H,
     ) -> np.ndarray:
-        """Style C (cinema_blur_split): Blurred atmospheric backdrop + sharp 3:2 gold-framed cinema window."""
-        # 1. Atmospheric dark blurred 9:16 backdrop (downscale -> blur -> upscale for speed)
-        small_bg = cv2.resize(frame, (270, 480), interpolation=cv2.INTER_AREA)
+        """HUD Style (cinema_blur_split): Blurred backdrop + sharp 3:2 gold-framed window."""
+        small_bg = cv2.resize(frame, (270, max(338, int(270 * out_h / out_w))), interpolation=cv2.INTER_AREA)
         blurred_bg = cv2.GaussianBlur(small_bg, (31, 31), 0)
-        canvas = cv2.resize(blurred_bg, (OUT_W, OUT_H), interpolation=cv2.INTER_LINEAR)
+        canvas = cv2.resize(blurred_bg, (out_w, out_h), interpolation=cv2.INTER_LINEAR)
         canvas = cv2.convertScaleAbs(canvas, alpha=0.38, beta=-12)
 
-        # 2. Sharp centered 3:2 cinema window (1000x666) tracked horizontally to active face
         win_w, win_h = 1000, 666
         target_ratio = win_w / float(win_h)
         crop_h = src_h
@@ -1050,32 +1572,16 @@ class VideoEditor:
 
         cropped = frame[y1 : y1 + crop_h, x1 : x1 + crop_w]
         sharp_win = cv2.resize(cropped, (win_w, win_h), interpolation=cv2.INTER_LINEAR)
-        # Warm cinema contrast grade
         sharp_win = cv2.convertScaleAbs(sharp_win, alpha=1.07, beta=-4)
 
-        x_off = (OUT_W - win_w) // 2  # 40
-        y_off = 550
+        x_off = (out_w - win_w) // 2
+        y_off = max(110, (out_h - win_h) // 2 - 80)
 
-        # Drop shadow + warm gold frame border
-        cv2.rectangle(
-            canvas,
-            (x_off + 8, y_off + 10),
-            (x_off + win_w + 8, y_off + win_h + 10),
-            (8, 8, 10),
-            -1,
-        )
+        cv2.rectangle(canvas, (x_off + 8, y_off + 10), (x_off + win_w + 8, y_off + win_h + 10), (8, 8, 10), -1)
         canvas[y_off : y_off + win_h, x_off : x_off + win_w] = sharp_win
-        gold = (77, 200, 255)  # BGR warm gold
-        cv2.rectangle(
-            canvas,
-            (x_off - 2, y_off - 2),
-            (x_off + win_w + 2, y_off + win_h + 2),
-            gold,
-            2,
-            cv2.LINE_AA,
-        )
+        gold = (77, 200, 255)
+        cv2.rectangle(canvas, (x_off - 2, y_off - 2), (x_off + win_w + 2, y_off + win_h + 2), gold, 2, cv2.LINE_AA)
 
-        # Top editorial cinema pill header
         cv2.rectangle(canvas, (x_off, y_off - 64), (x_off + 470, y_off - 16), (18, 18, 24), -1)
         cv2.rectangle(canvas, (x_off, y_off - 64), (x_off + 8, y_off - 16), gold, -1)
         cv2.putText(
@@ -1089,22 +1595,9 @@ class VideoEditor:
             cv2.LINE_AA,
         )
 
-        # Subtle gold timeline progress bar along bottom edge of cinema window
         bar_w = int(win_w * max(0.0, min(1.0, progress)))
-        cv2.rectangle(
-            canvas,
-            (x_off, y_off + win_h - 5),
-            (x_off + win_w, y_off + win_h),
-            (45, 45, 52),
-            -1,
-        )
+        cv2.rectangle(canvas, (x_off, y_off + win_h - 5), (x_off + win_w, y_off + win_h), (45, 45, 52), -1)
         if bar_w > 0:
-            cv2.rectangle(
-                canvas,
-                (x_off, y_off + win_h - 5),
-                (x_off + bar_w, y_off + win_h),
-                gold,
-                -1,
-            )
+            cv2.rectangle(canvas, (x_off, y_off + win_h - 5), (x_off + bar_w, y_off + win_h), gold, -1)
 
         return canvas

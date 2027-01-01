@@ -249,3 +249,23 @@ def find_devanagari_font_path() -> Optional[str]:
                     return os.path.join(dirpath, fname)
     return find_font_path(bold=True)
 
+
+def find_editorial_font(name_keywords: tuple[str, ...]) -> Optional[str]:
+    """Locate a specific editorial TrueType font from /usr/local/share/fonts/editorial or system fonts."""
+    roots = ("/usr/local/share/fonts/editorial", "/usr/share/fonts", "/System/Library/Fonts")
+    for root in roots:
+        if not os.path.isdir(root):
+            continue
+        all_files: list[str] = []
+        for dirpath, _, filenames in os.walk(root):
+            for fname in sorted(filenames):
+                if fname.lower().endswith((".ttf", ".otf")):
+                    all_files.append(os.path.join(dirpath, fname))
+        for kw in name_keywords:
+            kw_low = kw.lower()
+            for fpath in all_files:
+                if kw_low in os.path.basename(fpath).lower():
+                    return fpath
+    return find_font_path(bold=True)
+
+
