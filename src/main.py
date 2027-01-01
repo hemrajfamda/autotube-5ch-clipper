@@ -18,17 +18,9 @@ from pathlib import Path
 from typing import Any
 
 from src.config import ChannelConfig, SystemConfig, get_work_dir
-from src.long_video_compiler import LongVideoCompiler
-from src.metadata_generator import (
-    generate_long_compilation_metadata,
-    generate_short_metadata,
-)
-from src.source_fetcher import SourceFetcher, temporary_cookies_file
 from src.state_manager import StateManager
 from src.telegram_manager import TelegramManager
 from src.utils import get_logger, iso_week_ist_str, now_ist_iso, today_ist_str
-from src.video_editor import VideoEditor, select_highlight_segments
-from src.youtube_uploader import YouTubeUploader
 
 logger = get_logger(__name__)
 
@@ -51,6 +43,10 @@ def run_generate(
     skip_transcribe: bool,
     showcase_styles: bool = False,
 ) -> None:
+    from src.metadata_generator import generate_short_metadata
+    from src.source_fetcher import SourceFetcher, temporary_cookies_file
+    from src.video_editor import VideoEditor, select_highlight_segments
+
     work_dir = get_work_dir()
     fetcher = SourceFetcher(state, work_dir)
     editor = VideoEditor()
@@ -201,6 +197,9 @@ def run_compile_long(
     channel_arg: str,
     delta_out: Path | None,
 ) -> None:
+    from src.long_video_compiler import LongVideoCompiler
+    from src.metadata_generator import generate_long_compilation_metadata
+
     work_dir = get_work_dir()
     compiler = LongVideoCompiler()
     week_label = iso_week_ist_str()
@@ -319,6 +318,8 @@ def run_publish(
     video_type: str = "SHORT",
     force: bool = False,
 ) -> None:
+    from src.youtube_uploader import YouTubeUploader
+
     work_dir = get_work_dir()
     uploader = YouTubeUploader()
     vtype = video_type.upper()
