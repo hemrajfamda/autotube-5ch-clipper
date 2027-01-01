@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at_ist": "2027-01-01T15:02:52+05:30",
+  "updated_at_ist": "2027-01-01T15:48:51+05:30",
   "telegram_pinned_message_id": 8,
   "last_telegram_update_id": 0,
   "channels": {
@@ -35,5 +35,116 @@
       "last_long_compiled_week": ""
     }
   },
-  "items": []
+  "items": [
+    {
+      "id": "ch2_short_d27cb118a0",
+      "channel_id": "ch2",
+      "video_type": "SHORT",
+      "status": "staged",
+      "telegram_file_id": "BAACAgUAAyEGAAMBUJI2lgADCms3fOsKtHa0VX3tER5VgGcVK70IAAIPJgACDUjAVZsDYMVCtuE-PQQ",
+      "telegram_message_id": 10,
+      "source_video_ids": [
+        "GUraZNtrYLc"
+      ],
+      "title": "That Dialogue Hit Different: Pyaar Ka Punchnama BEST DIALOGUE Problem Kya #Shorts",
+      "description": "That Dialogue Hit Different: Pyaar Ka Punchnama BEST DIALOGUE Problem Kya #Shorts\n\nChannel: Indian Movies Clips\nHighlights from: Pyaar Ka Punchnama BEST DIALOGUE Problem Kya Hai? Kartik Aaryan COMEDY Scene\n\nSubscribe for daily high-energy clips and weekly best-of compilations!\n\n#Shorts #IndianMovies #BollywoodClips #SouthMovie #Cinema #MassScene #Pyaar #Punchnama #Dialogue",
+      "tags": [
+        "Shorts",
+        "IndianMovies",
+        "BollywoodClips",
+        "SouthMovie",
+        "Cinema",
+        "MassScene",
+        "Pyaar",
+        "Punchnama",
+        "Dialogue",
+        "problem",
+        "kartik",
+        "aaryan"
+      ],
+      "duration_sec": 34.0,
+      "style_preset": "dark_focus_hud",
+      "aspect_ratio": "9:16",
+      "transcript_excerpt": "",
+      "used_in_long": false,
+      "created_at_ist": "2027-01-01T15:46:11+05:30",
+      "published_at_ist": null,
+      "youtube_video_id": null,
+      "youtube_url": null,
+      "error": null
+    },
+    {
+      "id": "ch2_short_03f40b711e",
+      "channel_id": "ch2",
+      "video_type": "SHORT",
+      "status": "staged",
+      "telegram_file_id": "BAACAgUAAyEGAAMBUJI2lgADC2s3fS6oS5GzONLCq8moFhXP0Sh9AAIRJgACDUjAVZo060cmoFcpPQQ",
+      "telegram_message_id": 11,
+      "source_video_ids": [
+        "iFkoP8y9648"
+      ],
+      "title": "Iconic Entry That Shook Everyone: Chatur's speech - Funny scene 3 Idiots #Shorts",
+      "description": "Iconic Entry That Shook Everyone: Chatur's speech - Funny scene 3 Idiots #Shorts\n\nChannel: Indian Movies Clips\nHighlights from: Chatur's speech - Funny scene 3 Idiots Aamir Khan R Madhavan Sharman Joshi Omi Vaidya\n\nSubscribe for daily high-energy clips and weekly best-of compilations!\n\n#Shorts #IndianMovies #BollywoodClips #SouthMovie #Cinema #MassScene #Chatur #Speech #Funny",
+      "tags": [
+        "Shorts",
+        "IndianMovies",
+        "BollywoodClips",
+        "SouthMovie",
+        "Cinema",
+        "MassScene",
+        "Chatur",
+        "Speech",
+        "Funny",
+        "idiots",
+        "aamir",
+        "khan"
+      ],
+      "duration_sec": 34.0,
+      "style_preset": "depth_node_hud",
+      "aspect_ratio": "9:16",
+      "transcript_excerpt": "",
+      "used_in_long": false,
+      "created_at_ist": "2027-01-01T15:47:19+05:30",
+      "published_at_ist": null,
+      "youtube_video_id": null,
+      "youtube_url": null,
+      "error": null
+    },
+    {
+      "id": "ch2_short_54eb1c5ae7",
+      "channel_id": "ch2",
+      "video_type": "SHORT",
+      "status": "staged",
+      "telegram_file_id": "BAACAgUAAyEGAAMBUJI2lgADDGs3fXopBLcFO0kjVJJuAAHI-FFDkwACEyYAAg1IwFUa2SCU9Po-dT0E",
+      "telegram_message_id": 12,
+      "source_video_ids": [
+        "ADH2-qv2vmA"
+      ],
+      "title": "That Dialogue Hit Different: Alia Bhatt MOST POWERFUL Monologue on Parenting #Shorts",
+      "description": "That Dialogue Hit Different: Alia Bhatt MOST POWERFUL Monologue on Parenting #Shorts\n\nChannel: Indian Movies Clips\nHighlights from: Alia Bhatt MOST POWERFUL Monologue on Parenting\n\nSubscribe for daily high-energy clips and weekly best-of compilations!\n\n#Shorts #IndianMovies #BollywoodClips #SouthMovie #Cinema #MassScene #Alia #Bhatt #Powerful",
+      "tags": [
+        "Shorts",
+        "IndianMovies",
+        "BollywoodClips",
+        "SouthMovie",
+        "Cinema",
+        "MassScene",
+        "Alia",
+        "Bhatt",
+        "Powerful",
+        "monologue",
+        "parenting"
+      ],
+      "duration_sec": 34.0,
+      "style_preset": "cinema_blur_split",
+      "aspect_ratio": "9:16",
+      "transcript_excerpt": "",
+      "used_in_long": false,
+      "created_at_ist": "2027-01-01T15:48:35+05:30",
+      "published_at_ist": null,
+      "youtube_video_id": null,
+      "youtube_url": null,
+      "error": null
+    }
+  ]
 }
