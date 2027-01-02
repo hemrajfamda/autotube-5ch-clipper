@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at_ist": "2027-01-02T02:44:44+05:30",
+  "updated_at_ist": "2027-01-02T09:59:09+05:30",
   "telegram_pinned_message_id": 41,
   "last_telegram_update_id": 149654223,
   "channels": {
@@ -12,8 +12,8 @@
     },
     "ch2": {
       "paused": false,
-      "published_today_ist": "",
-      "published_today_count": 0,
+      "published_today_ist": "2027-01-02",
+      "published_today_count": 1,
       "last_long_compiled_week": ""
     },
     "ch3": {
@@ -621,7 +621,7 @@
       "id": "ch2_short_71a1e73efe",
       "channel_id": "ch2",
       "video_type": "SHORT",
-      "status": "staged",
+      "status": "published",
       "telegram_file_id": "BAACAgUAAyEGAAMBUJI2lgADJWs3-6vU89LnzMpR-Mu98ndBo5l1AAKnJAAC24TBVV9GUE1iQu_dPQQ",
       "telegram_message_id": 37,
       "source_video_ids": [
@@ -646,9 +646,9 @@
       "transcript_excerpt": "they have to move fast. Got you, baby. I've got to take care of it. Shout out to Selena, Taryn, and Jacob, and when he's doing this for you, and I'm doing it for the Cayman Islands. Attention, players, for this battle royale, we're doing headshots only. Good luck. I am my hot dog. What's the game plan, India? Collect the ammunition and wait for them to make a mistake. Need to wait till I see someb",
       "used_in_long": false,
       "created_at_ist": "2027-01-02T00:46:59+05:30",
-      "published_at_ist": null,
-      "youtube_video_id": null,
-      "youtube_url": null,
+      "published_at_ist": "2027-01-02T09:59:09+05:30",
+      "youtube_video_id": "Hsz-vDVdCUs",
+      "youtube_url": "https://youtube.com/shorts/Hsz-vDVdCUs",
       "error": null
     },
     {
