@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at_ist": "2027-01-02T15:01:40+05:30",
+  "updated_at_ist": "2027-01-02T18:01:39+05:30",
   "telegram_pinned_message_id": 41,
   "last_telegram_update_id": 149654223,
   "channels": {
@@ -13,7 +13,7 @@
     "ch2": {
       "paused": false,
       "published_today_ist": "2027-01-02",
-      "published_today_count": 2,
+      "published_today_count": 3,
       "last_long_compiled_week": ""
     },
     "ch3": {
@@ -689,7 +689,7 @@
       "id": "ch2_short_244275ef24",
       "channel_id": "ch2",
       "video_type": "SHORT",
-      "status": "staged",
+      "status": "published",
       "telegram_file_id": "BAACAgUAAyEGAAMBUJI2lgADJ2s3_2yU5DQvw0qgYGzXylab_p5ZAAKpJAAC24TBVZBBfzZnMhAPPQQ",
       "telegram_message_id": 39,
       "source_video_ids": [
@@ -714,9 +714,9 @@
       "transcript_excerpt": "World teams competing for that $250,000 over there! Let's go! Yeah! May the odds be eliminate each other and survive this year in the middle! Oh, I got a weapon! Two swords! Run! I'm going! Hey, Nolan! Hey, don't eliminate me, please! Wait, we should go hunt some people down? Yeah, let's get it! Mia, watch mine. I got your back! Each foam weapon has a magnet, and when they make contact with these ",
       "used_in_long": false,
       "created_at_ist": "2027-01-02T01:03:01+05:30",
-      "published_at_ist": null,
-      "youtube_video_id": null,
-      "youtube_url": null,
+      "published_at_ist": "2027-01-02T18:01:39+05:30",
+      "youtube_video_id": "rJOck4zShz8",
+      "youtube_url": "https://youtube.com/shorts/rJOck4zShz8",
       "error": null
     },
     {
