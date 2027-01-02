@@ -539,3 +539,20 @@ def test_wishness_viral_preset_and_fair_use_metadata(tmp_path: Path) -> None:
         text=True,
     ).strip()
     assert fps_raw.startswith("60/")
+
+
+def test_slot_catchup_and_cli_flag() -> None:
+    from datetime import datetime
+    from src.main import build_parser, count_due_slots_today
+    from src.utils import IST
+
+    slots = ["09:00", "15:00", "18:00"]
+    assert count_due_slots_today(slots, datetime(2027, 1, 2, 1, 40, tzinfo=IST)) == 0
+    assert count_due_slots_today(slots, datetime(2027, 1, 2, 8, 50, tzinfo=IST)) == 1
+    assert count_due_slots_today(slots, datetime(2027, 1, 2, 9, 55, tzinfo=IST)) == 1
+    assert count_due_slots_today(slots, datetime(2027, 1, 2, 15, 5, tzinfo=IST)) == 2
+    assert count_due_slots_today(slots, datetime(2027, 1, 2, 18, 0, tzinfo=IST)) == 3
+
+    parsed = build_parser().parse_args(["--mode", "publish", "--channel", "ch2", "--slot-catchup"])
+    assert parsed.slot_catchup is True
+

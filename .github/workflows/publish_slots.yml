@@ -2,14 +2,14 @@ name: Publish YouTube Slots (IST Schedule)
 
 on:
   schedule:
-    # Daily Short Slot 1: 09:00 AM IST -> 03:30 UTC
-    - cron: "30 3 * * *"
-    # Daily Short Slot 2: 03:00 PM IST -> 09:30 UTC
-    - cron: "30 9 * * *"
-    # Daily Short Slot 3: 06:00 PM IST -> 12:30 UTC
-    - cron: "30 12 * * *"
-    # Weekly Long-Form Slot: Sunday 07:00 PM IST -> 13:30 UTC
-    - cron: "30 13 * * 0"
+    # Daily Short Slot 1: ~08:55 AM IST -> 03:25 UTC (off :30 peak; grace=15m matches 09:00 IST)
+    - cron: "25 3 * * *"
+    # Daily Short Slot 2: ~02:55 PM IST -> 09:25 UTC (matches 15:00 IST)
+    - cron: "25 9 * * *"
+    # Daily Short Slot 3: ~05:55 PM IST -> 12:25 UTC (matches 18:00 IST)
+    - cron: "25 12 * * *"
+    # Weekly Long-Form Slot: Sunday ~06:55 PM IST -> 13:25 UTC
+    - cron: "25 13 * * 0"
   workflow_dispatch:
     inputs:
       channel:
@@ -41,6 +41,11 @@ on:
         description: "Number of staged videos to upload per channel (default 1)"
         required: false
         default: "1"
+      slot_catchup:
+        description: "Auto-catchup missed IST slots (recommended true for cron/triggers)"
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: write
@@ -88,7 +93,7 @@ jobs:
         run: |
           VTYPE="${{ inputs.video_type }}"
           if [ -z "$VTYPE" ]; then
-            if [ "${{ github.event.schedule }}" = "30 13 * * 0" ]; then
+            if [ "${{ github.event.schedule }}" = "25 13 * * 0" ]; then
               VTYPE="LONG"
             else
               VTYPE="SHORT"
@@ -98,11 +103,16 @@ jobs:
           if [ "${{ inputs.force }}" = "true" ]; then
             FORCE_FLAG="--force"
           fi
+          CATCHUP_FLAG=""
+          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ inputs.slot_catchup }}" = "true" ]; then
+            CATCHUP_FLAG="--slot-catchup"
+          fi
           python -m src.main \
             --mode publish \
             --channel "${{ inputs.channel || 'all' }}" \
             --video-type "$VTYPE" \
             --count "${{ inputs.count || '1' }}" \
+            $CATCHUP_FLAG \
             $FORCE_FLAG
 
       - name: Commit and push updated queue state

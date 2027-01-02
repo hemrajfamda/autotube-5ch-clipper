@@ -2,8 +2,8 @@ name: Weekly 16:9 Long-Form Compilation
 
 on:
   schedule:
-    # Every Sunday at 05:00 PM IST (11:30 UTC) — compiles & stages 2h before 07:00 PM IST publish
-    - cron: "30 11 * * 0"
+    # Every Sunday at ~04:55 PM IST (11:25 UTC) — compiles & stages 2h before 07:00 PM IST publish
+    - cron: "25 11 * * 0"
   workflow_dispatch:
     inputs:
       channel:
@@ -28,15 +28,26 @@ jobs:
     outputs:
       channels: ${{ steps.set_matrix.outputs.channels }}
     steps:
-      - name: Determine target channels
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine enabled target channels
         id: set_matrix
         run: |
           TARGET="${{ inputs.channel || 'all' }}"
-          if [ "$TARGET" = "all" ]; then
-            echo 'channels=["ch1","ch2","ch3","ch4","ch5"]' >> "$GITHUB_OUTPUT"
-          else
-            echo "channels=[\"$TARGET\"]" >> "$GITHUB_OUTPUT"
-          fi
+          python3 - "$TARGET" << 'EOF' >> "$GITHUB_OUTPUT"
+          import json, sys
+          target = sys.argv[1]
+          with open("config/channels.json", "r", encoding="utf-8") as fh:
+              cfg = json.load(fh)
+          if target == "all":
+              enabled = [cid for cid, ch in cfg["channels"].items() if ch.get("enabled")]
+              if not enabled:
+                  enabled = ["ch2"]
+              print(f"channels={json.dumps(enabled)}")
+          else:
+              print(f"channels={json.dumps([target])}")
+          EOF
 
   compile:
     needs: prepare

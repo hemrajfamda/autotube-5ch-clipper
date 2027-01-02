@@ -356,6 +356,30 @@ def run_compile_long(
         sync_to_google_sheet(cfg, state)
 
 
+def count_due_slots_today(
+    slots_ist: list[str],
+    now_dt: Any | None = None,
+    grace_minutes: int = 15,
+) -> int:
+    """Count how many daily IST publish slots have arrived (within grace_minutes) today."""
+    from datetime import datetime, timedelta
+    from src.utils import IST, now_ist
+
+    now = now_dt or now_ist()
+    due = 0
+    for slot_str in slots_ist or ["09:00", "15:00", "18:00"]:
+        try:
+            hh, mm = str(slot_str).strip().split(":")
+            slot_dt = datetime(
+                now.year, now.month, now.day, int(hh), int(mm), tzinfo=IST
+            )
+            if now >= slot_dt - timedelta(minutes=grace_minutes):
+                due += 1
+        except Exception:
+            continue
+    return due
+
+
 def run_publish(
     cfg: SystemConfig,
     state: StateManager,
@@ -364,6 +388,7 @@ def run_publish(
     video_type: str = "SHORT",
     force: bool = False,
     count: int = 1,
+    slot_catchup: bool = False,
 ) -> None:
     from src.config import is_dry_run
     from src.sheets_sync import sync_to_google_sheet
@@ -387,7 +412,24 @@ def run_publish(
             )
             continue
 
-        for _ in range(batch_count):
+        target_for_run = batch_count
+        if slot_catchup and vtype == "SHORT" and not force:
+            slots_due = count_due_slots_today(cfg.publish_slots_ist)
+            allowed_today = min(slots_due, ch.daily_publish_target)
+            pub_today = state.get_daily_publish_count(ch.id)
+            target_for_run = max(0, allowed_today - pub_today)
+            if target_for_run <= 0:
+                logger.info(
+                    "[%s] Up to date for IST slots (%d/%d published, %d slot(s) due for %s).",
+                    ch.id,
+                    pub_today,
+                    ch.daily_publish_target,
+                    slots_due,
+                    today_ist_str(),
+                )
+                continue
+
+        for _ in range(target_for_run):
             if vtype == "SHORT" and not force:
                 pub_today = state.get_daily_publish_count(ch.id)
                 if pub_today >= ch.daily_publish_target:
@@ -505,6 +547,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--limit", type=int, default=None, help="Override clips target for --mode generate")
     parser.add_argument("--count", type=int, default=1, help="Number of queued items to publish per channel")
+    parser.add_argument(
+        "--slot-catchup",
+        action="store_true",
+        help="Auto-catchup missed IST publish slots up to slots due so far today",
+    )
     parser.add_argument("--force", action="store_true", help="Ignore daily cap on --mode publish")
     parser.add_argument("--skip-transcribe", action="store_true", help="Skip Whisper during --mode generate")
     parser.add_argument(
@@ -576,6 +623,7 @@ def main(argv: list[str] | None = None) -> int:
             video_type=args.video_type,
             force=args.force,
             count=args.count,
+            slot_catchup=args.slot_catchup,
         )
     elif args.mode == "bot":
         run_bot(cfg, state, tg)

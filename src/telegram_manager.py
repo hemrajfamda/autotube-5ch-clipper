@@ -50,8 +50,11 @@ class TelegramManager:
             resp = requests.post(url, data=params, files=files, timeout=timeout)
             data = resp.json()
             if not resp.ok or not data.get("ok"):
+                desc = str(data.get("description", resp.text))
+                if method == "editMessageText" and "message is not modified" in desc.lower():
+                    return {}
                 raise RuntimeError(
-                    f"Telegram API {method} failed ({resp.status_code}): {data.get('description', resp.text)}"
+                    f"Telegram API {method} failed ({resp.status_code}): {desc}"
                 )
             return data["result"]
 
@@ -467,8 +470,8 @@ class TelegramManager:
             slots = ", ".join(self.config.publish_slots_ist or ["09:00", "15:00", "18:00"])
             lines = [
                 "<b>🗓️ Automated Daily IST Schedule</b>",
-                "• <b>08:00 AM IST</b> (<code>30 2 * * * UTC</code>) — Generate <b>10 clips/channel</b> &amp; stage in Telegram",
-                f"• <b>Publish Slots (IST):</b> <code>{html.escape(slots)}</code> (<b>3 Shorts/day</b> per active channel)",
+                "• <b>08:00 AM IST</b> (<code>25 2 * * * UTC</code> + trigger) — Generate <b>10 clips/channel</b> &amp; stage in Telegram",
+                f"• <b>Publish Slots (IST):</b> <code>{html.escape(slots)}</code> (<b>3 Shorts/day</b> + auto catch-up if slot missed)",
                 "• <b>Sunday 05:00 PM IST</b> — Compile weekly 16:9 Long-Form (~3m)",
                 "• <b>Sunday 07:00 PM IST</b> — Publish weekly Long-Form to YouTube",
                 "",
