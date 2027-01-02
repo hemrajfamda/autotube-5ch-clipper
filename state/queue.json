@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at_ist": "2027-01-02T11:14:27+05:30",
+  "updated_at_ist": "2027-01-02T15:01:40+05:30",
   "telegram_pinned_message_id": 41,
   "last_telegram_update_id": 149654223,
   "channels": {
@@ -13,7 +13,7 @@
     "ch2": {
       "paused": false,
       "published_today_ist": "2027-01-02",
-      "published_today_count": 1,
+      "published_today_count": 2,
       "last_long_compiled_week": ""
     },
     "ch3": {
@@ -655,7 +655,7 @@
       "id": "ch2_short_e32f915009",
       "channel_id": "ch2",
       "video_type": "SHORT",
-      "status": "staged",
+      "status": "published",
       "telegram_file_id": "BAACAgUAAyEGAAMBUJI2lgADJms3_edHW2aVr2oYHVUL2OyV42k6AAKoJAAC24TBVSqKlTI6IR1aPQQ",
       "telegram_message_id": 38,
       "source_video_ids": [
@@ -680,9 +680,9 @@
       "transcript_excerpt": "I just bought this brand new Lamborghini and they drive it all the way across Europe North America, China and the Middle East through tough terrain and countries they've never driven in before But even if they make it around the world The police lights just turned on The car that they're trying to win can end up so damaged There's leaking water like crazy That it's worth nothing Oh so it's my faul",
       "used_in_long": false,
       "created_at_ist": "2027-01-02T00:56:31+05:30",
-      "published_at_ist": null,
-      "youtube_video_id": null,
-      "youtube_url": null,
+      "published_at_ist": "2027-01-02T15:01:40+05:30",
+      "youtube_video_id": "tuffHAPoF5U",
+      "youtube_url": "https://youtube.com/shorts/tuffHAPoF5U",
       "error": null
     },
     {
